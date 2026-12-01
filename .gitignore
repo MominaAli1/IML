@@ -15,3 +15,6 @@ data/*.zip
 .idea/
 .DS_Store
 Thumbs.db
+
+# War-room planning transcripts (local only)
+workspace/
