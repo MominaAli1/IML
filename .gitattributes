@@ -1,0 +1,3 @@
+# Store text files with LF line endings so Windows and macOS teammates don't get spurious diffs
+* text=auto eol=lf
+*.joblib binary

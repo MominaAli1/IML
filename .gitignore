@@ -1,0 +1,17 @@
+# Environment and local installs
+.venv/
+installations/
+
+# Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Original download (the extracted CSV is committed)
+data/*.zip
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
