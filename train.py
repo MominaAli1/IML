@@ -1,6 +1,7 @@
 """Train, tune and compare models, then save the final model for the app.
 
-Run:  python train.py
+Run:  python train.py                full run
+      python train.py --n-iter 5     quick test run (fewer search iterations)
 
 Steps
 1. Load the fixed train/test split from common.py.
@@ -19,10 +20,17 @@ Steps
      artifacts/background_sample.csv  small train sample for SHAP/LIME
      artifacts/metadata.json          feature names, input ranges, defaults,
                                       category options, model name, metrics
+     figures/                         ROC curves, confusion matrix, CV comparison
 
 Leakage rules: the test set is touched only once, in step 4. The background
 sample and the metadata ranges/defaults are computed from X_train only.
+
+Size limit: GitHub rejects files over 100 MB. A large random forest (and its
+SHAP explainer) can exceed that; keep the forest search space modest
+(e.g. limit n_estimators / max_depth) or deploy a boosted model instead.
 """
+
+import argparse
 
 import common
 
@@ -37,8 +45,8 @@ def candidate_models() -> dict:
     raise NotImplementedError
 
 
-def tune(name, estimator, grid, X_train, y_train):
-    """Cross-validated hyperparameter search for one model; returns the search object."""
+def tune(name, estimator, grid, X_train, y_train, n_iter: int):
+    """Randomized CV search (ROC-AUC) for one model; returns the search object."""
     raise NotImplementedError
 
 
@@ -47,7 +55,15 @@ def save_artifacts(best_pipeline, X_train, metrics: dict) -> None:
     raise NotImplementedError
 
 
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--n-iter", type=int, default=30,
+                        help="hyperparameter settings tried per model (default: 30)")
+    return parser.parse_args()
+
+
 def main() -> None:
+    args = parse_args()
     train, test = common.get_split()
     X_train, y_train = common.split_xy(train)
     X_test, y_test = common.split_xy(test)

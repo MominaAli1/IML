@@ -16,6 +16,7 @@ DATA_PATH = ROOT / "data" / "OnlineNewsPopularity.csv"
 TEST_IDS_PATH = ROOT / "data" / "test_ids.csv"
 ARTIFACTS_DIR = ROOT / "artifacts"
 EXPERIMENTS_DIR = ROOT / "experiments"
+FIGURES_DIR = ROOT / "figures"
 
 # ---------------------------------------------------------------- settings
 SEED = 42
@@ -36,6 +37,10 @@ CHANNEL_COLS = [f"data_channel_is_{c}" for c in CHANNELS]
 DROP_COLS = ["url", "timedelta", "shares", "is_weekend"]
 
 CATEGORICAL_FEATURES = ["weekday", "channel"]
+
+# Likely redundant; drop (add to DROP_COLS) only after EDA confirms it:
+#   n_non_stop_words         - nearly constant (about 1.0 for every non-empty article)
+#   n_non_stop_unique_tokens - nearly a copy of n_unique_tokens
 
 
 def load_raw(path: Path = DATA_PATH) -> pd.DataFrame:

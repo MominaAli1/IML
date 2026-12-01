@@ -18,6 +18,7 @@ Predicts whether a Mashable article will be **popular** (≥ 1,400 social-media 
 | `data/` | Raw CSV, attribute descriptions, saved test-set row IDs |
 | `experiments/` | Experiment records: CV results, test metrics, explanation evaluation |
 | `artifacts/` | Saved model pipeline, explainer background sample, metadata |
+| `figures/` | EDA charts, ROC curves, confusion matrix, case-study and seed-stability plots |
 | `report/` | Project report |
 
 ## Setup
@@ -38,12 +39,24 @@ The dataset is included in `data/`. To download it again: <https://archive.ics.u
 ## Reproduce the results
 
 ```bash
-python train.py                  # writes experiments/ and artifacts/
-python evaluate_explanations.py  # writes experiments/explanation_*.csv, seed_stability.csv
+python train.py                  # writes experiments/, artifacts/, figures/
+python evaluate_explanations.py  # writes experiments/explanation_*.csv, seed_stability.csv, figures/
 streamlit run app.py             # opens the app at http://localhost:8501
 ```
 
+Options:
+- `python train.py --n-iter 5` runs a quick test (fewer hyperparameter settings per model).
+- `python evaluate_explanations.py --n-obs 30` explains 30 test rows instead of the default 50.
+
 All randomness uses the seed in `common.py` (`SEED = 42`), and the test set is fixed by `data/test_ids.csv`.
+
+## Deployment and MLOps notes
+
+- The app loads saved artifacts only and never retrains.
+- LIME's explainer can't be pickled (its discretizer contains lambdas), so the app rebuilds it at start-up from `artifacts/background_sample.csv`. Nothing is fitted, and it is cached with `st.cache_resource`.
+- Dependency versions are pinned in `requirements.txt`. Saved models are only guaranteed to load with the same scikit-learn / LightGBM / XGBoost / SHAP versions used to train them.
+- `artifacts/` and `experiments/` are committed so Streamlit Community Cloud can load them. GitHub rejects files over 100 MB: if a large random forest wins and its files are too big, shrink its search space in `train.py` or deploy a boosted model.
+- Streamlit Community Cloud: choose this repo, branch `main`, main file `app.py`, and under Advanced settings select Python 3.14 (or the closest available version, then re-pin `requirements.txt` to match).
 
 ## Data preparation (summary)
 

@@ -3,6 +3,9 @@
 Run locally:  streamlit run app.py
 
 The app only LOADS saved artifacts (artifacts/); it never retrains.
+LIME's explainer can't be pickled (its discretizer holds lambdas), so it is
+rebuilt at start-up from artifacts/background_sample.csv; building it fits
+nothing, and it is cached with st.cache_resource.
 
 Page sections
 1. Input      form for one article (with "load a sample article"),
@@ -22,7 +25,8 @@ import explainer_utils
 
 @st.cache_resource
 def load_artifacts():
-    """Load model, background sample and metadata once per server start."""
+    """Load model, SHAP explainer, background sample and metadata, and rebuild
+    the LIME explainer, once per server start."""
     raise NotImplementedError
 
 
