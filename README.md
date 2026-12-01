@@ -52,3 +52,12 @@ All randomness uses the seed in `common.py` (`SEED = 42`), and the test set is f
 - Target: `popular = shares ≥ 1400`.
 - Weekday and channel one-hot flags merged into two categorical features (`weekday`, `channel`; articles with no channel → `other`); `is_weekend` dropped as redundant.
 - `kw_*` values of −1 kept as "no keyword data".
+
+## Leakage safeguards
+
+- `clean()` uses only fixed, row-level rules (no statistics learned from the data), so it is safe to run before the split. The target threshold (1,400) is fixed from the dataset authors, not computed from our data.
+- The test set is fixed once (stratified, seed 42) in `data/test_ids.csv` and is used only for final scoring and explanation evaluation.
+- All preprocessing (scaling, encoding) lives inside the sklearn pipeline and is re-fit in every CV fold. Hyperparameters are tuned on the training set only.
+- The explainer background sample and the app's input ranges come from the training set only.
+- Checked: no duplicate articles, no train/test rows with identical features, and no single feature that nearly determines the target (best univariate AUC 0.62). The keyword-share features (`kw_*`) don't include the article's own shares (e.g. the most-shared article, 843,300 shares, has `kw_max_max` = 690,400). Matches between `self_reference_*` and an article's own shares occur at chance level.
+- Known limitation: the `kw_*` and `self_reference_*` features use other articles' share counts as of the data-collection date (Jan 2015), which can include articles published later. This comes from how the dataset was built and is discussed in the report.

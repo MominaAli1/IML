@@ -19,6 +19,9 @@ Steps
      artifacts/background_sample.csv  small train sample for SHAP/LIME
      artifacts/metadata.json          feature names, input ranges, defaults,
                                       category options, model name, metrics
+
+Leakage rules: the test set is touched only once, in step 4. The background
+sample and the metadata ranges/defaults are computed from X_train only.
 """
 
 import common
