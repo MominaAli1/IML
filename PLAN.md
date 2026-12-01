@@ -7,7 +7,11 @@
 ## 0. Current status
 - **Done:** dataset, cleaning code, fixed train/test split, leakage checks, repo skeleton with fixed function signatures, environment (Python 3.14).
 - **Now:** **Phase 1, First working draft** (§5). Goal: a basic Streamlit interface that takes one article, predicts, and shows LIME + SHAP with all required diagnostics, running on a quick model, with automated tests passing and a test deploy on Streamlit Cloud.
-- **Later:** Phase 2 (full tuning + evaluation), Phase 3 (polish + report) (§6).
+- **Later:** Phase 2 (full tuning, test results, explanation evaluation), then Phase 3 (polish, report, submission). Both are in §6.
+- **Task map:**
+  - Phase 1: T0 EDA, T1 drops, T2 quick training, T3 dependencies, T4 explainers, T5 tests, T6 interface, T7 test deploy
+  - Phase 2: T8 full tuning, T9 test metrics + trade-off, T10 swap model, T11 explanation evaluation, T12 case analysis
+  - Phase 3: T13 app polish, T14 README, T15 report, T16 understanding checks, T17 final checks + submit
 
 Update this section when a phase is finished.
 
@@ -78,9 +82,27 @@ python -c "import common; print(common.load_clean().shape)"   # expect (38462, 4
 ## 5. Phase 1: First working draft (do this now)
 **Goal:** run `streamlit run app.py`, enter or load an article, and see: prediction + probabilities, LIME chart + diagnostics, SHAP chart + diagnostics (scale stated), agreement, and a simple plain-language summary, using a **quick** XGBoost model (not tuned yet). Automated tests pass, and a test deploy on Streamlit Cloud works.
 
-**Order and dependencies:** T1 → T2 → (T3, T4 in parallel) → T5 → T6 → T7. T2's artifacts unblock everything after it, so do T1 and T2 first.
+**Order and dependencies:** T0 → T1 → T2 → (T4) → T5 → T6 → T7. B can do T3 while A does T0–T2. T2's artifacts unblock everything after it.
 
 > **Note for agents:** the current code is **stubs**. Wherever a task below asks for something the code doesn't have yet (e.g. a `--quick` flag, the new `DROP_COLS` entries, `xgboost-cpu` in requirements), adding it **is** the task. It is not a contradiction.
+
+### T0: Exploratory data analysis (owner: A)
+Work in `eda.ipynb` and load data **only** through `common.py`. Describing the raw data is fine on the full dataset, but any number that **informs a modeling decision** (correlations, target relationships, feature signal) must be computed on the **training split only** (`common.get_split()`), so no test information leaks into choices. Save every figure to `figures/` and every table to `experiments/`. The report reuses them.
+
+| # | Check | Output files | Decision it supports |
+|---|---|---|---|
+| 1 | Overview: shape, dtypes, a short description per column (from `data/OnlineNewsPopularity.names`) | `experiments/eda_overview.csv` | Dataset meets ≥ 25k rows and > 15 features |
+| 2 | Data quality: missing values, duplicate URLs, empty articles (`n_tokens_content == 0`, expect 1,181), corrupted row (`n_unique_tokens > 1`, expect 1), negative values per column | `experiments/eda_quality.csv` | The removals in `clean()` |
+| 3 | Target: histogram of `shares` (log x-axis), median (= 1400), class balance after the threshold | `figures/eda_target.png` | Binary target at 1400 and roughly balanced classes |
+| 4 | Distributions: skewness per numeric feature, histograms of the 8 most skewed (log scale), outlier counts (1.5 × IQR) | `experiments/eda_skew.csv`, `figures/eda_distributions.png` | No transforms for trees. LR gets scaling only (a log transform was measured and didn't help: CV AUC 0.7066 vs 0.7082) |
+| 5 | The `kw_*` −1 values: count per column, popularity rate for rows with vs without −1 | `experiments/eda_kw_minus1.csv` | Keep −1 as an informative value |
+| 6 | Correlations (train): heatmap, every pair with \|r\| > 0.85, constant or near-constant features (std ≈ 0) | `figures/eda_corr_heatmap.png`, `experiments/eda_high_corr.csv` | D3: the 3 feature drops |
+| 7 | Categoricals (train): popularity rate by `channel` and by `weekday` | `figures/eda_by_channel.png`, `figures/eda_by_weekday.png` | Keep both as grouped categoricals. Material for the plain-language text |
+| 8 | Feature signal (train): univariate ROC-AUC of every numeric feature vs `popular`, top-15 bar chart | `experiments/eda_univariate_auc.csv`, `figures/eda_univariate_auc.png` | Leakage check: no single feature should be near-perfect (expect max ≈ 0.62) |
+| 9 | **Cleaning-decisions table:** one row per decision (what, why, evidence file) | `experiments/eda_cleaning_decisions.md` | Goes straight into report §1 |
+
+- If the numbers contradict §4 (e.g. a drop isn't justified), stop and record it in §9 before T1.
+- **Done when:** the notebook runs top to bottom after "Restart & Run All", all files above exist, and the decisions table is written. Clear outputs before committing.
 
 ### T1: Apply the feature drops (owner: A)
 - In `common.py`, add `"n_non_stop_words"`, `"n_non_stop_unique_tokens"`, `"rate_negative_words"` to `DROP_COLS`, and replace the "likely redundant" comment with the D3 rule.
@@ -175,42 +197,129 @@ Keep it simple: correctness over looks.
 - **Done when:** the public URL loads, predicts and shows both explanations. Put the URL in README.md.
 
 ### Phase 1 definition of done
-- [ ] T1–T7 done, `pytest -q` green, and the app is live at a public URL.
+- [ ] T0–T7 done, `pytest -q` green, and the app is live at a public URL.
 - [ ] Both members have run the app locally and read each other's code. In the PR review comment, the reviewer writes one line on what the code does and why.
 
 ---
 
-## 6. Later phases (after the first draft works)
-**Phase 2: full results**
-- `train.py` full run with all 4 models via `RandomizedSearchCV` on `StratifiedKFold(5, shuffle=True, random_state=42)`, scored by ROC-AUC (also log accuracy, F1, log-loss):
+## 6. Phase 2 and Phase 3 (after the first draft works)
 
-  | Model | Iterations | Notes |
-  |---|---|---|
-  | LR | 20 | |
-  | XGBoost | 30 | |
-  | LightGBM | 20 | |
-  | RF | 10 | max_depth ≤ 15, n_estimators ≤ 200; don't commit the RF artifact unless it is deployed |
+### Phase 2: Full results
+**Order:** T8 → T9 → T10, with T11 starting as soon as T10 is done, then T12.
 
-- Apply the D2 selection rule.
-- Score the test set once. Add ROC/confusion-matrix figures in `figures/`, plus a bootstrap CI on the AUC gap between LR and the chosen model, for the trade-off discussion.
-- `eda.ipynb`: target distribution, skew/outliers, the `kw_*` −1 values, correlations (justifies D3).
-- `evaluate_explanations.py`: 50 rows + first-30 columns, mean/median of all metrics, and the 3 case studies:
-  - highest observed R² with top-3 ≥ 2/3, labeled "relatively highest" with the absolute value; say it if high fidelity is never observed
-  - lowest R²
-  - lowest agreement
-- Seed stability: one row, seeds 0–4, compare the top-3 sets.
-- Directional agreement: mean over rows where it's defined, plus n. Note that it only tests features both methods already picked.
-- Redeploy with the tuned model and check the additivity gate on all 50 rows.
+#### T8: Full training and model selection (owner: A)
+Run `python train.py` (full mode, no `--quick`). All 4 models use `RandomizedSearchCV(scoring="roc_auc", cv=StratifiedKFold(5, shuffle=True, random_state=42), random_state=42, n_jobs=-1)` on the **training set only**, with preprocessing inside the Pipeline. Default `--n-iter` budgets per model:
 
-**Phase 3: polish + report**
-- Better plain-language text, app layout, README final.
-- Report (about 10–12 pages, PDF):
-  - §1 Modeling workflow
-  - §2 Explainability findings
-  - §3 App & deployment (screenshots mapped to the brief's requirements, architecture, MLOps, challenges, e.g. the LightGBM SHAP issue and dependency pinning)
-  - §4 Links, contributions table, AI-tool declaration
-- Two teach-backs: each member explains the other's half using `report/viva-questions.md`.
-- Fresh-clone reproduction test, then submit.
+| Model | Iterations | Search space (suggested) |
+|---|---|---|
+| Logistic regression (scaled numerics) | 20 | `C` log-uniform 1e-3 to 1e2, `penalty` l1/l2, `solver="saga"`, `max_iter=3000` |
+| XGBoost | 30 | `n_estimators` 200–800, `max_depth` 3–8, `learning_rate` log-uniform 0.01–0.2, `subsample` 0.6–1, `colsample_bytree` 0.5–1, `min_child_weight` 1–10, `reg_lambda` log-uniform 0.1–10 |
+| LightGBM | 20 | `n_estimators` 200–800, `num_leaves` 15–127, `learning_rate` 0.01–0.2, `min_child_samples` 10–100, `subsample` 0.6–1 with `subsample_freq=1`, `colsample_bytree` 0.5–1 |
+| Random Forest | 10 | `n_estimators` 100–200, `max_depth` 6–15, `min_samples_leaf` 1–20, `max_features` sqrt/0.3/0.5, `max_samples` 0.5–1 |
+
+- Record for every setting tried: the parameters, mean and SD of CV AUC, and fit time. Output: `experiments/cv_results.csv`.
+- Best per model, plus its saved-file size in MB and its **SHAP additivity check** (max |error| on the 50 evaluation rows, via `explainer_utils.explain_shap`). Output: `experiments/model_comparison.csv`.
+- Apply the **D2 selection rule** and write the chosen model and the reason to `experiments/final_model.json`.
+- Refit the chosen model on the full training set and save the T2 artifacts again (`best_model.joblib`, `background_sample.csv`, `metadata.json` with `trained_with: "full"`).
+- Don't commit model files other than `best_model.joblib`. Keep the RF file out of git unless RF is chosen.
+- **Done when:** all the files above exist, and the chosen model passes the additivity gate (< 1e-3).
+
+#### T9: Test-set results and the accuracy vs interpretability trade-off (owner: A)
+- Score **each** tuned model **once** on the test set: ROC-AUC, accuracy, F1, log-loss, plus the confusion matrix of the chosen model. Output: `experiments/test_metrics.json`.
+- Figures: `figures/roc_curves.png` (all 4 models), `figures/confusion_matrix.png`.
+- **Paired bootstrap** (1000 resamples of the test set, seed 42) of the AUC gap between the chosen model and LR, with a 95% CI. Output: `experiments/auc_gap_bootstrap.json`.
+- LR's 10 largest standardized coefficients, to show what "built-in interpretability" looks like. Output: `experiments/lr_coefficients.csv`.
+- Draft the trade-off paragraph for report §1. Untuned CV gave about +0.03 AUC for the black-box models, so argue whether that gain is worth the loss of interpretability, given that LIME/SHAP fidelity is limited.
+- **Done when:** the files exist and the paragraph is drafted.
+
+#### T10: Swap in the tuned model and redeploy (owner: A commits, B redeploys)
+- A commits the full-mode artifacts. B pulls, runs `pytest -q`, and checks the app locally with the tuned model.
+- Push. Streamlit Cloud redeploys from `main` automatically; confirm the public app shows the new model name.
+- **Done when:** the tests are green and the live app runs on the tuned model.
+
+#### T11: Explanation evaluation script (owner: B)
+Implement `evaluate_explanations.py` (stub signatures). It loads only the artifacts and never retrains.
+- **Rows:** `test.sample(--n-obs, random_state=42)` with a default of 50. The "first 30" are the first 30 rows of that same sample.
+- **Per row, write one line to `experiments/explanation_eval.csv`:** `row_id`, true label, model probability, LIME R², LIME surrogate prediction, SHAP base value, SHAP reconstructed output, SHAP |error|, LIME top-3, SHAP top-3, top-3 agreement, directional agreement (empty if undefined), number of shared features.
+- **Summary:** mean, median, min and max of LIME R², SHAP |error|, top-3 agreement and directional agreement (over defined rows, with n), in two columns: `first_30` and `all_50`. Output: `experiments/explanation_summary.csv`.
+- **Additivity gate:** stop with an error if any SHAP |error| ≥ 1e-3.
+- **Case studies:** `pick_case_studies` returns, with each rule written in the code:
+  1. the highest LIME R² among rows with top-3 agreement ≥ 2/3, labelled "relatively highest fidelity" with its absolute R²
+  2. the lowest LIME R²
+  3. the lowest top-3 agreement (ties broken by lowest R²)
+
+  Outputs: `experiments/case_studies.csv`, plus LIME and SHAP bar charts per case in `figures/case_<1|2|3>_<lime|shap>.png`.
+- **Seed stability:** take the row with the **median** LIME R² and run LIME with seeds 0–4. Record each seed's top-3 set and weights, the features present in all 5 runs, and the mean pairwise Jaccard similarity of the top-3 sets. Outputs: `experiments/seed_stability.csv`, `figures/seed_stability.png`.
+- **Done when:** `python evaluate_explanations.py` writes all the files above (it should take about a minute), and `--n-obs 30` also works.
+
+#### T12: Case analysis (owner: both)
+For each of the 3 cases, work out **why** it happened, with evidence:
+- the article's feature values as training percentiles (is it unusual?)
+- correlated features sharing credit
+- how LIME's quartile bins treat its values
+- low R², meaning the model isn't locally linear there
+- whether SHAP's top features are ones LIME never sees as separable
+
+Discuss seed stability too: which features are stable and why the unstable one flips. If a required case type isn't really observed (e.g. no row has high absolute fidelity), say so, quoting "where observed in your results".
+- **Done when:** report §2 has a drafted subsection per case and one for seed stability.
+
+**Phase 2 definition of done:**
+- [ ] T8–T12 done.
+- [ ] The live app runs the tuned model.
+- [ ] All evaluation files are committed.
+- [ ] Teach-back 1 is done (see T16).
+
+### Phase 3: Polish, report, submission
+#### T13: Final app polish (owner: B)
+- Readable labels for every feature in the app and the plain-language text: a dict in `app.py` mapping each feature to plain English, e.g. `kw_avg_avg` → "average past shares of articles with the same keywords", `self_reference_min_shares` → "shares of the least-shared Mashable article it links to".
+- Plain-language summary: likelihood in words plus a percentage, the top 3 factors up and down in plain English, and a sentence when LIME and SHAP disagree (with what that means).
+- The limitations box stays. Add a short "How to read these charts" expander.
+- Save 4–6 screenshots to `report/screenshots/` covering every requirement in §1.2.
+- **Done when:** a non-technical person can read the summary without help, and `pytest -q` is green.
+
+#### T14: README and repo final (owner: A)
+- README:
+  - live app link
+  - a short results table (CV and test AUC per model, chosen model, explanation summary numbers)
+  - reproduction steps checked against the real commands
+  - a description of each file in `experiments/` and `artifacts/`
+- Make sure `requirements.txt` matches the environment that produced the artifacts.
+- **Done when:** someone following only the README can install, run `pytest`, retrain and launch the app.
+
+#### T15: Report (owner: both; about 10–12 pages + appendix, PDF)
+Write it in `report/` (Markdown or Word, exported to PDF). Every figure and table comes from `figures/` and `experiments/`.
+
+| Section | Owner | Contents |
+|---|---|---|
+| §1 Modeling workflow | A | Problem and dataset, cleaning decisions table (T0), EDA figures, leakage safeguards (D10), experiments table, selection rule (D2) and why LightGBM wasn't deployed, test metrics, trade-off with the bootstrap CI |
+| §2 Explainability findings | both | LIME/SHAP implementation (D4–D6: scale, background, one-hot mapping), the summary table (30 and 50 columns), directional-agreement caveat, 3 case studies, seed stability, limitations |
+| §3 Application and deployment | B | Screenshots annotated with the §1.2 requirement each satisfies, architecture diagram (artifacts → app → Streamlit Cloud), MLOps practices (pinned lock, saved artifacts, no retraining, tests), challenges and fixes from `report/deploy-log.md` (e.g. LightGBM SHAP additivity, dependency pinning) |
+| §4 Links and team notes | both | App and repo links, contributions table (who did what, from the contributions log), AI-tool declaration (which AI tools were used and for what) |
+
+- **Done when:** every item in §8 can be pointed to in the report.
+
+#### T16: Understanding checks (owner: both)
+The brief says every member must understand everything.
+- Keep `report/viva-questions.md` with at least 15 questions and short answers. Starters:
+  - Why is the test set used only once?
+  - Why both explain probabilities?
+  - What does "interventional" mean in SHAP?
+  - Why is LIME's R² low here?
+  - Why was LightGBM rejected?
+  - How is the one-hot SHAP summed back?
+  - What does directional agreement actually test?
+  - What would leak if we scaled before splitting?
+- **Teach-back 1** (end of Phase 2): A explains the explainers and the app, B explains training, CV and leakage, each answering the other's questions.
+- **Teach-back 2** (before submitting): each person answers the viva questions about the other's half.
+- Each person drafts at least one report paragraph about code they didn't write.
+- **Done when:** both teach-backs are done and every viva question has an answer both of you can give.
+
+#### T17: Final checks and submission (owner: both)
+- [ ] Fresh clone in a new folder, following the README only: install, `pytest -q`, `python train.py --quick`, `streamlit run app.py`
+- [ ] Open the public app in a private browser window (it may need waking up). Predict on a sample and check every diagnostic
+- [ ] Every box in §8 ticked, with its location in the report
+- [ ] Report exported to PDF with both links working
+- [ ] Submit, then update §0 to "Submitted"
 
 **If time runs short, cut in this order:**
 1. App visuals
