@@ -2,6 +2,7 @@
 
 Predicts whether a Mashable article will be **popular** (≥ 1,400 social-media shares) and explains each prediction with **LIME** and **SHAP**, deployed as a Streamlit web app.
 
+- **Project plan and task list:** [PLAN.md](PLAN.md). Read this first.
 - **Live app:** _link coming after deployment_
 - **Dataset:** [Online News Popularity](https://archive.ics.uci.edu/dataset/332/online+news+popularity) (UCI, CC BY 4.0). 39,644 articles, 58 predictive attributes.
 

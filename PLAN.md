@@ -1,205 +1,287 @@
-# Project Plan: Explainable News Popularity App
+# PLAN.md: Explainable News Popularity App
 
-**Deadline:** Thu Dec 11, 2026, 23:55. **Our target:** submit by **Dec 11, 12:00** (noon) and keep the evening as buffer.
-**Team:** **A** = _name_ (data, EDA, models) · **B** = _name_ (explanations, app, deployment). Fill in the names.
-Tick boxes as you go (edit this file and commit) so we both see progress.
+> **For humans and AI coding agents.** This file is the single source of truth for the project. Read it fully before changing code. Decisions in §4 are **settled**: they came out of a structured review backed by measurements. Don't reopen them without new measured evidence; if you have some, write it in §9 (Decision log) first.
 
 ---
 
-## 1. Strategy in one paragraph
-Build a **rough version of the whole pipeline first**:
-- a quick, untuned model saved in the final file format
-- LIME and SHAP working on it
-- the app deployed online
+## 0. Current status
+- **Done:** dataset, cleaning code, fixed train/test split, leakage checks, repo skeleton with fixed function signatures, environment (Python 3.14).
+- **Now:** **Phase 1, First working draft** (§5). Goal: a basic Streamlit interface that takes one article, predicts, and shows LIME + SHAP with all required diagnostics, running on a quick model, with automated tests passing and a test deploy on Streamlit Cloud.
+- **Later:** Phase 2 (full tuning + evaluation), Phase 3 (polish + report) (§6).
 
-That surfaces the risky problems early (deployment, explanation correctness). Then improve each part: full tuning, evaluation, polish, report. B builds against the placeholder model, which has the same file format as the final one, so the tuned model drops in without code changes.
+Update this section when a phase is finished.
 
-## 2. Who owns what
-| A | B | Both |
+---
+
+## 1. The assignment in brief
+University ML course project (team of 2). Full brief: *"Project 2: Building and Deploying an Explainable ML Application"*. Requirements:
+1. **Model:** public tabular dataset (≥ 25k rows, > 15 useful features). EDA + cleaning. Interpretable baseline (logistic regression) vs ≥ 2 black-box models. Systematic CV hyperparameter tuning, held-out test metrics, **no data leakage**. Discuss accuracy vs interpretability.
+2. **App** (free host, e.g. Streamlit Community Cloud). Takes ONE observation, **validates input**, and shows:
+   - predicted class + class probabilities
+   - LIME and SHAP local explanations (charts)
+   - **LIME diagnostics:** weighted fidelity R², black-box prediction, surrogate prediction
+   - **SHAP diagnostics:** baseline (expected value), reconstructed output, absolute reconstruction error, and the **scale** (probability / log-odds / raw)
+   - **Agreement:** top-3 feature agreement = |top3(LIME) ∩ top3(SHAP)| / 3, plus directional agreement on the shared features. Both methods must explain the **same output** and use the **original input features**
+   - plain-language interpretation for non-technical users, **including limitations**
+3. **Evaluation:** 30 random test rows (another section says 50; we do both). Mean/median of LIME fidelity, SHAP error, top-3 agreement, directional agreement. 3 case studies (high fidelity + agreement, low fidelity, strong disagreement). 5-seed LIME stability on one row.
+4. **MLOps:** the app loads saved artifacts and **never retrains**. GitHub repo with code, experiment records, artifacts, pinned dependencies, README with reproduction steps.
+5. **Report:** modeling workflow, explainability findings, app and deployment (with challenges), links, individual contributions, AI-tool declaration. **Both members must understand everything.**
+
+---
+
+## 2. Dataset and what already exists
+- **Data:** UCI *Online News Popularity* (Mashable articles), `data/OnlineNewsPopularity.csv`, 39,644 rows × 61 columns.
+- **Target:** `popular = shares >= 1400` (fixed threshold from the dataset authors; about 53% positive).
+- **`common.py`: shared by everything; import from it, never copy its logic.**
+  - `load_raw()`: reads the CSV and strips the leading spaces from column names.
+  - `clean(df)`: row-level rules only (safe before the split):
+    - removes 1,181 empty articles and 1 corrupted row → 38,462 rows
+    - builds `popular`
+    - merges 7 weekday flags → `weekday` and 6 channel flags → `channel` (no flag → `"other"`)
+    - drops `url`, `timedelta`, `shares`, `is_weekend`
+  - `load_clean()`, `get_split()` (train 30,769 / test 7,693, fixed by `data/test_ids.csv`), `split_xy()`, `feature_columns()`, `numeric_features()`.
+  - Constants: `SEED=42`, `CATEGORICAL_FEATURES=["weekday","channel"]`, `N_EVAL_OBS=50`, `N_LIME_SEEDS=5`, plus paths.
+- **Stubs with fixed signatures:** `train.py`, `explainer_utils.py` (agreement functions already done), `evaluate_explanations.py`, `app.py`. **Keep these function names and arguments**; the two halves of the team code against them.
+
+---
+
+## 3. Setup (do this first)
+Requires **Python 3.14**.
+```bash
+git clone https://github.com/MominaAli1/IML.git && cd IML
+python -m venv .venv
+# Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+pip install pytest ipykernel            # tests + notebook (dev only)
+python -c "import common; print(common.load_clean().shape)"   # expect (38462, 47)
+```
+(After task T1 below the shape becomes `(38462, 44)`: 43 features + target.)
+
+---
+
+## 4. Settled technical decisions (with the evidence)
+| # | Decision | Why (measured) |
 |---|---|---|
-| `common.py` feature drops, `eda.ipynb`, `train.py` | `explainer_utils.py`, `app.py`, `evaluate_explanations.py` | Case-study analysis, seed-stability discussion |
-| `experiments/`, `artifacts/` (only A commits these) | Streamlit Cloud deployment, `requirements.in` / lock | Report §2 (explainability), README |
-| Report §1 (modeling workflow) | Report §3 (app & deployment), `report/deploy-log.md` | Report §4 (links, contributions, AI declaration) |
+| D1 | **Deployed model: XGBoost.** Compare LR (baseline), XGBoost, LightGBM, Random Forest. | In this environment (shap 0.54.1) SHAP's probability-scale explanation of **LightGBM is wrong by up to 0.054** (shap's own additivity check fails; depends on LightGBM settings). XGBoost is exact (~1e-7) and RF is ~3e-5. Untuned CV AUC: XGBoost 0.7402, LightGBM 0.7400, RF 0.729, LR 0.708, so XGBoost costs nothing. |
+| D2 | **Model selection rule:** a model is *admissible* only if its SHAP probability reconstruction error is **< 1e-3** on all eval rows and its saved file is **< 100 MB**. Among admissible models, take the best mean 5-fold CV ROC-AUC, preferring the simpler one within 1 SD. | GitHub blocks files > 100 MB (a 300-tree RF measured 122.7 MB). The 0.05 SHAP error would look like a bug to a marker. |
+| D3 | **Drop 3 redundant features** (→ 43 features): `n_non_stop_words` (constant), `rate_negative_words` (\|r\| = 0.997 with `rate_positive_words`), `n_non_stop_unique_tokens` (\|r\| = 0.884 with `n_unique_tokens`). Rule: "constant, or near-duplicate pair (\|r\| > 0.85) whose removal costs < 1 SD of CV AUC". | Measured AUC change: none (XGBoost 0.7402 → 0.7399). Near-duplicates split credit between features and blur the LIME/SHAP agreement. |
+| D4 | **Both methods explain P(popular) on the probability scale.** | Required: "same model output". Say "probability of popular" everywhere. |
+| D5 | **SHAP:** `shap.TreeExplainer(model_step, data=<exactly 100 preprocessed training rows>, model_output="probability", feature_perturbation="interventional")`. Sum the one-hot SHAP columns back into `weekday`/`channel`. | With > 100 background rows shap **silently subsamples to 100**, and the baseline came out wrong (0.5029 vs a true mean of 0.5382). |
+| D6 | **LIME:** `LimeTabularExplainer` on the **original 43 features**, `weekday`/`channel` label-encoded (pass `categorical_features` + `categorical_names`), a predict wrapper decodes them back to strings and calls `pipeline.predict_proba`. `discretize_continuous=True`, `mode="classification"`, `explain_instance(..., labels=(1,), num_features=10, num_samples=5000)`, fixed `random_state`, 1000-row training background. Fidelity R² = `exp.score`, surrogate prediction = `exp.local_pred[0]`. Take features from `exp.as_map()[1]` (column indices), **never by parsing rule text** like `"x <= 3.2"`. | Measured: about 0.4 s per explanation; R² is typically 0.12–0.26 (low fidelity is normal for this data). |
+| D7 | **In the app, build the LIME explainer per request** with the fixed seed; cache only the model, the background data and the metadata (`st.cache_resource`). | The constructor takes 0.03–0.23 s. A shared cached explainer has shared random state, which isn't thread-safe and isn't reproducible. |
+| D8 | **Evaluation:** 50 random test rows (seed 42); report the **first 30** and **all 50** side by side. | The brief says 30 in one section and 50 in another. |
+| D9 | **Dependencies:** top-level pins in `requirements.in`; full lock compiled with `uv pip compile requirements.in --python-version 3.14 --universal -o requirements.txt`. Use **`xgboost-cpu`**, not `xgboost`. | Unpinned transitive dependencies have broken apps on Streamlit Cloud (a Streamlit/Starlette clash). On Linux `xgboost` pulls a 207 MB GPU library; `xgboost-cpu` is 5.8 MB. Streamlit Cloud supports Python 3.14 (choose it in the deploy dialog). |
+| D10 | **Leakage rules:** all preprocessing inside the sklearn `Pipeline`; tuning by CV on train only; the test set is used once for final scoring; background samples and app input ranges/defaults come **from the training set only**. | Required by the brief. |
 
-Changes to `common.py` need both people to agree, because everything imports it.
+---
 
-## 3. Technical decisions (settled; don't reopen without new evidence)
-**Data**
-- [ ] Drop 3 redundant features in `common.py` `DROP_COLS`, which leaves **43 features**. Rule: "constant, or a near-duplicate pair (|r| > 0.85) whose removal costs < 1 SD of CV AUC". Show the EDA evidence.
-  - `n_non_stop_words`: constant
-  - `rate_negative_words`: |r| = 0.997 with `rate_positive_words`
-  - `n_non_stop_unique_tokens`: |r| = 0.884 with `n_unique_tokens`
-- Keep `weekday` and `channel` as grouped categoricals everywhere.
+## 5. Phase 1: First working draft (do this now)
+**Goal:** run `streamlit run app.py`, enter or load an article, and see: prediction + probabilities, LIME chart + diagnostics, SHAP chart + diagnostics (scale stated), agreement, and a simple plain-language summary, using a **quick** XGBoost model (not tuned yet). Automated tests pass, and a test deploy on Streamlit Cloud works.
 
-**Models (`train.py`)**
-- All tuning uses `StratifiedKFold(5, shuffle=True, random_state=42)` on the **train set only**, with preprocessing inside the Pipeline. Metric: **ROC-AUC**. Also log accuracy, F1, log-loss.
-- Search budgets (`RandomizedSearchCV`):
+**Order and dependencies:** T1 → T2 → (T3, T4 in parallel) → T5 → T6 → T7. T2's artifacts unblock everything after it, so do T1 and T2 first.
 
-  | Model | Iterations | Role / constraints |
+> **Note for agents:** the current code is **stubs**. Wherever a task below asks for something the code doesn't have yet (e.g. a `--quick` flag, the new `DROP_COLS` entries, `xgboost-cpu` in requirements), adding it **is** the task. It is not a contradiction.
+
+### T1: Apply the feature drops (owner: A)
+- In `common.py`, add `"n_non_stop_words"`, `"n_non_stop_unique_tokens"`, `"rate_negative_words"` to `DROP_COLS`, and replace the "likely redundant" comment with the D3 rule.
+- **Done when:** `common.load_clean().shape == (38462, 44)`, and `data/test_ids.csv` is unchanged (rows are not affected).
+
+### T2: `train.py` quick mode → artifacts (owner: A)
+Implement the stubbed functions so `python train.py --quick` works. Keep `--n-iter`, and add `--quick`, which trains **LR + XGBoost only** with a tiny search (e.g. 2 iterations, 3-fold CV) for speed.
+- **Preprocessing:** `ColumnTransformer` with `OneHotEncoder(handle_unknown="ignore", sparse_output=False)` on `weekday`, `channel`. Numeric columns pass through for trees and get `StandardScaler` for LR. Inside a `Pipeline([("pre", ...), ("model", ...)])`.
+- **XGBoost:** `XGBClassifier(objective="binary:logistic", eval_metric="logloss", random_state=42, n_jobs=-1)`. Starting point for quick mode: `n_estimators=300, max_depth=5, learning_rate=0.05, subsample=0.8, colsample_bytree=0.8`.
+- **Outputs (exact names and formats; the app depends on them):**
+  - `artifacts/best_model.joblib`: the whole fitted Pipeline (`joblib.dump`).
+  - `artifacts/background_sample.csv`: **1000 random training rows** (seed 42) with **raw features** (strings for categoricals), no target. SHAP uses the **first 100 rows**, LIME all 1000.
+  - `artifacts/metadata.json`:
+    ```json
+    {
+      "model_name": "XGBoost",
+      "trained_with": "quick | full",
+      "target": "popular", "threshold_shares": 1400,
+      "features": ["...43 names in training column order..."],
+      "categorical": {"weekday": ["friday", "..."], "channel": ["bus", "..."]},
+      "numeric": {"<name>": {"min": 0.0, "max": 1.0, "median": 0.5, "integer": true}},
+      "defaults": {"<every feature>": "<train median, or train mode for categoricals>"},
+      "cv_auc": {"LogisticRegression": 0.0, "XGBoost": 0.0},
+      "test_metrics": {},
+      "versions": {"python": "3.14.x", "sklearn": "...", "xgboost": "...", "shap": "..."}
+    }
+    ```
+    `min`/`max`/`median` come from the **training set only**. Set `integer: true` when every training value is a whole number (counts such as `num_imgs`).
+  - `experiments/cv_results.csv` (every setting tried), `experiments/model_comparison.csv` (best per model).
+  - In quick mode, leave `test_metrics` empty. The test set is scored only in Phase 2 full runs.
+- **Done when:** `python train.py --quick` finishes in a few minutes and writes all files above. The XGBoost CV AUC is about 0.74.
+
+### T3: Dependencies lock (owner: B)
+- Create `requirements.in` with the top-level packages: numpy, pandas, scikit-learn, **xgboost-cpu** (same version as the current xgboost, 3.4.1), lightgbm, shap, lime, matplotlib, joblib, streamlit, at the versions in the current `requirements.txt`.
+- Run `pip install uv` if needed, then `uv pip compile requirements.in --python-version 3.14 --universal -o requirements.txt`.
+- Locally `pip uninstall xgboost` then `pip install -r requirements.txt`, and confirm `artifacts/best_model.joblib` still loads and predicts.
+- Add `requirements-dev.txt` containing `-r requirements.txt`, `pytest`, `ipykernel`.
+- **Done when:** a fresh venv installs from `requirements.txt` and loads the model.
+
+### T4: `explainer_utils.py` (owner: B)
+Implement the stubs exactly as D4–D6 describe. The model passed in is the **fitted Pipeline**, and rows are **raw** one-row DataFrames with the 43 feature columns.
+- `predict_popular(model, X)` → `model.predict_proba(X)[:, 1]`.
+- `build_shap_explainer(model, background)` → TreeExplainer on `model["model"]` with `model["pre"].transform(background.head(100))`.
+- `explain_shap(explainer, model, x)` → dict with `values` (**original feature → value**, one-hot summed back by matching `get_feature_names_out()` prefixes `weekday_` / `channel_`), `base_value`, `reconstructed`, `model_output`, `abs_error`, `scale = OUTPUT_SCALE`.
+- `build_lime_explainer(background, feature_names, categorical_features)` → label-encodes the categoricals using the category lists (store the encoders/category lists on the returned object or return a small wrapper), with a fixed `random_state`.
+- `explain_lime(explainer, model, x, seed, num_features=10)` → dict with `weights` (original feature → weight), `fidelity_r2`, `surrogate_pred`, `model_pred`.
+- LIME's perturbed samples contain **integer codes** for `weekday`/`channel`. The predict wrapper must round them and map them back to the category **strings** before calling the Pipeline. The OneHotEncoder only knows the strings.
+- Keep `top_k_agreement` and `directional_agreement` as they are. Change `top_k` to break ties deterministically: sort by `(-abs(weight), feature_name)`.
+- Don't tune LIME's `kernel_width` or switch off discretization to inflate fidelity. Low R² is a finding to report, not something to hide.
+- **Done when:** the tests in T5 pass.
+
+### T5: Automated tests (owner: B writes, A reviews)
+Create `tests/` and make `pytest` pass. Use the T2 artifacts.
+- `tests/test_common.py`: 43 features; train/test don't overlap; the test IDs file is reproducible; no target column in the features.
+- `tests/test_explainer_utils.py`, using the **first 10 of the 50 evaluation rows** (`test.sample(50, random_state=42).head(10)`), so tests and evaluation use the same rows:
+  - SHAP `abs_error < 1e-3`.
+  - The SHAP and LIME feature keys are a subset of the 43 original names, and `weekday`/`channel` appear as single keys (no one-hot names).
+  - LIME `model_pred` equals `predict_popular` for the row.
+  - `0 <= fidelity_r2 <= 1`.
+  - The same seed gives identical LIME weights.
+  - Agreement: hand-made dicts give known answers (e.g. top-3 overlap 2/3, directional `None` when there is no overlap).
+- `tests/test_app.py`: `streamlit.testing.v1.AppTest.from_file("app.py").run()` without exceptions. Loading the sample article and submitting shows the prediction and diagnostics. An out-of-range input shows a validation error and **no prediction**.
+- **Done when:** `pytest -q` is green.
+
+### T6: Basic interface `app.py` (owner: B)
+Keep it simple: correctness over looks.
+1. **Load once** (`@st.cache_resource`): the Pipeline, `background_sample.csv`, `metadata.json`, and the SHAP explainer.
+2. **Input:**
+   - `selectbox` for `weekday`/`channel` and `number_input` for the numeric features
+   - for integer features (`integer: true` in metadata), use `step=1` and `format="%d"`
+   - show about 10 understandable features up front (e.g. `n_tokens_title`, `n_tokens_content`, `num_hrefs`, `num_imgs`, `num_videos`, `num_keywords`, `global_sentiment_polarity`, `title_sentiment_polarity`, `weekday`, `channel`), with the rest inside an expander, pre-filled with defaults from metadata
+   - **widget keys (needed by the T5 app tests):** each input widget's `key` is **exactly its feature name**
+   - a `st.button("Load a random sample article", key="load_sample", on_click=...)` whose **callback** writes a random background row into `st.session_state[<feature>]`. It has to be a callback, because session state can't be changed after the widgets are drawn
+   - a `st.button("Predict", key="predict")`. Don't use `st.form`; plain widgets are simpler to test
+3. **Validation (`validate(inputs, metadata)`):** every feature present, numeric, within the training [min, max], whole number where `integer` is true, and category in the allowed list. Show all errors and **stop before predicting**.
+4. **Prediction:** the class ("Popular" / "Not popular") and both class probabilities.
+5. **LIME:** a horizontal bar chart of the top 10 weights, plus fidelity R², black-box probability and surrogate prediction.
+6. **SHAP:** a horizontal bar chart of the top 10 contributions, plus baseline, reconstructed output, model output, |error|, and the text "Scale: probability of 'popular'".
+7. **Agreement:** top-3 lists side by side, top-3 agreement (x/3), and directional agreement (or "not defined: no shared features").
+8. **Plain-language summary (draft):** template text, e.g. "The model thinks this article is **likely popular (62%)**. The biggest factors pushing it up were …; pushing it down were …". Add a fixed limitations box:
+   - these explanations are approximations
+   - LIME is a local linear fit (low R² means less trustworthy)
+   - SHAP depends on the background sample
+   - correlation is not causation
+   - the model is about 74% AUC, so it is often wrong
+- **Done when:** the app runs locally and T5's app tests pass.
+
+### T7: Test deploy (owner: B)
+- Push to `main`. On share.streamlit.io: New app → repo `MominaAli1/IML`, branch `main`, file `app.py`, Advanced settings → **Python 3.14** → Deploy.
+- If the Cloud log shows `libgomp.so.1: cannot open shared object file` (XGBoost and LightGBM need OpenMP on Linux), add a `packages.txt` file in the repo root containing the single line `libgomp1`, then redeploy.
+- Record every problem and fix in `report/deploy-log.md` (this feeds the report's "deployment challenges" section).
+- **Done when:** the public URL loads, predicts and shows both explanations. Put the URL in README.md.
+
+### Phase 1 definition of done
+- [ ] T1–T7 done, `pytest -q` green, and the app is live at a public URL.
+- [ ] Both members have run the app locally and read each other's code. In the PR review comment, the reviewer writes one line on what the code does and why.
+
+---
+
+## 6. Later phases (after the first draft works)
+**Phase 2: full results**
+- `train.py` full run with all 4 models via `RandomizedSearchCV` on `StratifiedKFold(5, shuffle=True, random_state=42)`, scored by ROC-AUC (also log accuracy, F1, log-loss):
+
+  | Model | Iterations | Notes |
   |---|---|---|
-  | Logistic regression | 20 | Baseline. No log transform (it didn't help) |
-  | **XGBoost** | 30 | Expected deployed model |
-  | LightGBM | 20 | Comparison only |
-  | Random Forest | 10 | **Depth ≤ 15, ≤ 200 trees.** A 300-tree RF measured 122.7 MB, over GitHub's limit. Don't commit the RF artifact unless it's deployed |
+  | LR | 20 | |
+  | XGBoost | 30 | |
+  | LightGBM | 20 | |
+  | RF | 10 | max_depth ≤ 15, n_estimators ≤ 200; don't commit the RF artifact unless it is deployed |
 
-- **Model selection rule.** State it in the report before showing results:
-  1. A model is *admissible* only if its SHAP probability-scale reconstruction error is **< 1e-3 on all 50 eval rows** and its file is < 100 MB.
-  2. Among admissible models, take the best mean CV AUC, preferring the simpler model if within 1 SD.
-- *Why not LightGBM:* in our environment (shap 0.54.1), LightGBM's probability-scale SHAP can be off by up to 0.054 depending on settings. XGBoost is exact (~1e-7), and the two have the same CV AUC (0.740). Put this in the report as a deployment challenge.
-- Test set: scored **once**, after selection. Report LR vs the chosen model, plus a bootstrap confidence interval on the AUC gap for the trade-off discussion.
+- Apply the D2 selection rule.
+- Score the test set once. Add ROC/confusion-matrix figures in `figures/`, plus a bootstrap CI on the AUC gap between LR and the chosen model, for the trade-off discussion.
+- `eda.ipynb`: target distribution, skew/outliers, the `kw_*` −1 values, correlations (justifies D3).
+- `evaluate_explanations.py`: 50 rows + first-30 columns, mean/median of all metrics, and the 3 case studies:
+  - highest observed R² with top-3 ≥ 2/3, labeled "relatively highest" with the absolute value; say it if high fidelity is never observed
+  - lowest R²
+  - lowest agreement
+- Seed stability: one row, seeds 0–4, compare the top-3 sets.
+- Directional agreement: mean over rows where it's defined, plus n. Note that it only tests features both methods already picked.
+- Redeploy with the tuned model and check the additivity gate on all 50 rows.
 
-**Explanations (`explainer_utils.py`)**
-- **Both methods explain P(popular) on the probability scale.** Say so in the app and the report.
-- **SHAP**
-  - `TreeExplainer(model, data=<exactly 100 transformed train rows>, model_output="probability", feature_perturbation="interventional")`. More than 100 rows get silently subsampled, which makes the baseline wrong.
-  - Sum one-hot columns back to `weekday` and `channel`, using the names from `get_feature_names_out()`.
-  - Report the baseline, reconstructed output = baseline + Σ SHAP, the model probability and |error|.
-- **LIME**
-  - Runs on the original 43 features, with `weekday` and `channel` label-encoded (`categorical_features` + `categorical_names`). A predict wrapper decodes them back to strings and calls `pipe.predict_proba`.
-  - Settings: `discretize_continuous=True`, `labels=(1,)`, `num_samples=5000`, `num_features=10`, fixed `random_state`, 1000-row training background.
-  - Fidelity R² = `exp.score`, surrogate prediction = `exp.local_pred`.
-  - Read features from `as_map()`, never by parsing the rule text.
-- **Agreement**
-  - Top-3 = |top3(LIME) ∩ top3(SHAP)| / 3, ranked by absolute importance.
-  - Directional = share of shared features with the same sign. Report its mean over rows where it is defined, with n, and say it is a weak test.
-- **App:** build the LIME explainer **per request** with a fixed seed (about 0.2 s plus 0.4 s per explanation). Cache only the model and background data with `st.cache_resource`.
+**Phase 3: polish + report**
+- Better plain-language text, app layout, README final.
+- Report (about 10–12 pages, PDF):
+  - §1 Modeling workflow
+  - §2 Explainability findings
+  - §3 App & deployment (screenshots mapped to the brief's requirements, architecture, MLOps, challenges, e.g. the LightGBM SHAP issue and dependency pinning)
+  - §4 Links, contributions table, AI-tool declaration
+- Two teach-backs: each member explains the other's half using `report/viva-questions.md`.
+- Fresh-clone reproduction test, then submit.
 
-**Evaluation (`evaluate_explanations.py`)**
-- 50 random test rows (seed 42). Report **two columns: first 30 (§3 of the brief) and all 50 (§5)**, with the mean and median of LIME R², SHAP |error|, top-3 agreement and directional agreement.
-- Case studies:
-  1. Highest observed LIME R² with top-3 agreement ≥ 2/3. Label it "relatively highest" and give the absolute value. Expect R² around 0.12–0.26, and quote "where observed" from the brief.
-  2. Lowest R².
-  3. Lowest top-3 agreement.
-- Seed stability: one row, LIME seeds 0–4, compare the top-3 sets (pilot run: the third feature flips between seeds).
-
-**Deployment and dependencies**
-- Python **3.14** (Streamlit Cloud supports it; select it in the deploy dialog).
-- Use `xgboost-cpu`, not `xgboost`. On Linux, `xgboost` pulls in a 207 MB GPU library.
-- Keep top-level pins in `requirements.in`, and compile the full lock with:
-  `uv pip compile requirements.in --python-version 3.14 --universal -o requirements.txt`
-
-## 4. Day-by-day plan
-### Mon Dec 1 (today)
-- [x] Data, cleaning, fixed split, repo skeleton, leakage checks
-- [x] This plan
-- [ ] **B:** clone the repo, create a Python 3.14 venv, install requirements, run `python -c "import common; print(common.load_clean().shape)"`
-- [ ] **B:** be added as a GitHub collaborator (A: Settings → Collaborators)
-
-### Tue Dec 2: placeholder end to end
-- [ ] **A:** EDA in `eda.ipynb`: target, skew/outliers, kw −1 values, correlations. Confirm and apply the 3 drops. **Feature list frozen tonight.**
-- [ ] **A:** `train.py` runs end to end with `--n-iter 2`, producing a placeholder XGBoost `artifacts/best_model.joblib`, `background_sample.csv` and `metadata.json` (feature list, ranges and defaults from **train only**, category options)
-- [ ] **B:** `requirements.in` + universal lock with `xgboost-cpu`. Verify the model still loads after switching to `xgboost-cpu`
-- [ ] **B:** `explainer_utils.py` per §3, plus an additivity self-check (|error| < 1e-3)
-- [ ] **B:** deployment spike: the bare app loads the pickle on Streamlit Cloud (Python 3.14). Start `report/deploy-log.md`
-- [ ] **A or B:** report skeleton in `report/` (headings from §8) and `report/viva-questions.md`
-- **Checkpoint:** the pickle loads on Cloud. If not, fix the lock tomorrow morning.
-
-### Wed Dec 3: full slice live
-- [ ] **B:** the app shows all 6 sections on the placeholder: input form, prediction and probabilities, LIME chart and diagnostics, SHAP chart and diagnostics with the scale stated, agreement, plain-language placeholder text. Redeploy
-- [ ] **A:** launch the full tuning run (budgets in §3). Log everything to `experiments/cv_results.csv`
-- **Checkpoint:** the app is live with all diagnostics. If deployment still fails, redeploy on Python 3.13 or Hugging Face Spaces on Dec 4.
-
-### Thu Dec 4: tuning results
-- [ ] **A:** tuning finished. `model_comparison.csv`, apply the selection rule, test metrics in `test_metrics.json`, ROC curves and confusion matrix in `figures/`
-- [ ] **B:** input validation (ranges and types from `metadata.json`, clear error messages), a "load sample article" button, plain-language text generator with limitations
-- [ ] **B:** `evaluate_explanations.py` working on the placeholder
-- **Checkpoint:** tuning done. If not, cut `--n-iter` to 10 or use 3-fold CV.
-
-### Fri Dec 5: swap in the tuned model
-- [ ] **A:** commit the tuned artifacts. **B:** redeploy and check the app with the real model
-- [ ] Additivity gate on the tuned model (< 1e-3). If it fails, use the next admissible model
-- [ ] **A:** draft report §1 (data, cleaning, EDA, leakage, experiments, selection, test results, trade-off)
-- [ ] **B:** dry-run the evaluation on the tuned model
-
-### Sat Dec 6: evaluation
-- [ ] **B:** final evaluation run (50 rows, plus the 30-row subset), seed stability. Outputs in `experiments/` and `figures/`
-- [ ] **Both:** pick the 3 case studies and investigate why each happens
-- [ ] **Teach-back 1 (30 min):** A explains the app and explainers; B explains training, CV and leakage
-
-### Sun Dec 7: write explainability
-- [ ] **Both:** report §2 (implementation recipe, results table, 3 cases, seed stability)
-- [ ] **B:** app polish, screenshots, draft report §3 (interface, architecture, MLOps, challenges from `deploy-log.md`)
-- [ ] **A:** README final: live link, results summary
-
-### Mon Dec 8: full draft
-- [ ] Full report draft, including §4: links, contributions table, AI-tool declaration
-- [ ] Reproduce from a **fresh clone** following the README exactly
-- [ ] Go through the requirements checklist (§7)
-- **Checkpoint:** a complete draft exists. If not, cut app polish and extra figures.
-
-### Tue Dec 9: code freeze (18:00)
-- [ ] Last code fixes, final redeploy, `requirements.txt` frozen
-- [ ] **Teach-back 2:** each person answers `viva-questions.md` on the other's half
-
-### Wed Dec 10: polish
-- [ ] Report proofread against the checklist, figures labelled, page count sensible
-- [ ] Cold-start test: open the app link in a private browser window
-
-### Thu Dec 11: submit
-- [ ] Wake the app, check both links, export the report to PDF, **submit by 12:00**
-
-## 5. If we fall behind: cut in this order
-1. App visual polish
+**If time runs short, cut in this order:**
+1. App visuals
 2. Extra figures
-3. RF search size (10 → 5)
-4. LightGBM tuning depth
+3. RF search size
+4. LightGBM tuning
 
 **Never cut:**
-- any diagnostic listed in the brief
+- any diagnostic in §1.2
 - input validation
 - the plain-language text
-- the 3 case studies or the seed check
-- the links, contributions and AI declaration
-
-The minimum model set is LR + XGBoost + one more black box.
-
-## 6. Working together
-- **Git:** `main` is what gets deployed. Work on short branches (`a/<topic>`, `b/<topic>`) and merge via pull request. **The other person reviews every PR and writes one line on what it does and why.** `git pull` before starting each session.
-- **Notebooks:** clear outputs before committing. Only A edits `eda.ipynb`.
-- **Understanding (required by the brief):** two teach-backs (Dec 6, Dec 9), PR explain-backs, and each person drafts at least one report paragraph about code they didn't write.
-- **Contributions:** keep a short log of who did what for the report. Commit under your own GitHub account.
-
-## 7. Requirements checklist (from the brief)
-**Section 1: Data and models**
-- [ ] ≥ 25k rows, > 15 useful features, stated in the report (38,462 rows × 43 features)
-- [ ] EDA and cleaning, each decision justified
-- [ ] LR baseline + ≥ 2 black-box models
-- [ ] Systematic CV tuning; final choice justified by CV results
-- [ ] Held-out test metrics
-- [ ] No-leakage argument (pipeline inside CV, test used once)
-- [ ] Accuracy vs interpretability trade-off discussion
-
-**Section 2: App**
-- [ ] Deployed on a free host, public link works
-- [ ] Single-observation input, **validated**
-- [ ] Predicted class + class probabilities
-- [ ] LIME and SHAP visualizations
-- [ ] LIME: fidelity R², black-box prediction, surrogate prediction
-- [ ] SHAP: baseline, reconstructed output, |error|, **scale stated**
-- [ ] Top-3 agreement; directional agreement "where meaningful"
-- [ ] Both methods explain the same output and use the original features
-- [ ] Plain-language interpretation **plus limitations**
-
-**Section 3: Explanation evaluation**
-- [ ] 30 (and 50) random test rows: mean and median of all metrics
-- [ ] 3 case studies with reasons (say so if one isn't observed)
-- [ ] 5-seed LIME stability on one row
-
-**Section 4: MLOps**
-- [ ] App loads saved artifacts and never retrains
-- [ ] Repo: code, experiment records, artifacts, pinned dependencies, README with reproduction steps
-
-**Section 5: Report**
-- [ ] Modeling workflow
-- [ ] Explainability findings
-- [ ] App and deployment, including challenges and fixes
-- [ ] Both links, individual contributions, AI-tool declaration
-
-## 8. Report outline (about 10–12 pages + appendix)
-1. **Modeling workflow** (A): problem, dataset, cleaning and EDA, leakage safeguards, experiments table, selection rule, test performance, trade-off
-2. **Explainability findings** (both): LIME/SHAP implementation (scale, background, mapping), 30/50 results table, 3 cases, seed stability, limitations
-3. **Application and deployment** (B): annotated screenshots mapped to the brief's requirements, architecture, MLOps practices, challenges (e.g. LightGBM SHAP additivity, dependency pinning)
-4. **Links and team notes:** app and repo links, contributions table, AI-tool declaration
+- the case studies or the seed check
+- links, contributions, AI declaration
 
 ---
-*This plan came out of a structured multi-agent review (5 specialist roles, 2 debate rounds, plus measured experiments). Its main finding was the switch from LightGBM to XGBoost.*
+
+## 7. Working together
+- **Ownership:**
+  - **A:** `common.py` (changes need both to agree), `eda.ipynb`, `train.py`, `experiments/`, `artifacts/` (only A commits artifacts).
+  - **B:** `explainer_utils.py`, `app.py`, `evaluate_explanations.py`, `tests/`, dependencies, deployment.
+- **Git:** `main` is what gets deployed. Work on short branches (`a/<topic>`, `b/<topic>`) and merge with a pull request reviewed by the other person. `git pull` before starting. Never commit `.venv/`, `installations/` or keys. Clear notebook outputs before committing.
+- **For AI agents working in this repo:**
+  - Follow §4 exactly.
+  - Keep the stub function signatures.
+  - Run `pytest -q` before every push.
+  - Don't commit secrets.
+  - Don't change files owned by the other member without saying so in the PR.
+  - Update §0 and the checkboxes when a task is done.
+- **Contributions log:** keep notes on who did what (needed for the report).
+
+---
+
+## 8. Requirements checklist (tick when verified)
+**Section 1: Data and models**
+- [ ] ≥ 25k rows, > 15 useful features (38,462 × 43), stated in the report
+- [ ] EDA + cleaning, each decision justified
+- [ ] LR baseline + ≥ 2 black-box models
+- [ ] Systematic CV tuning, choice justified by CV
+- [ ] Held-out test metrics
+- [ ] No-leakage argument
+- [ ] Accuracy vs interpretability trade-off
+
+**Section 2: App**
+- [ ] Free host, public link
+- [ ] One observation, validated
+- [ ] Class + probabilities
+- [ ] LIME and SHAP charts
+- [ ] LIME: R², black-box prediction, surrogate prediction
+- [ ] SHAP: baseline, reconstructed output, |error|, scale
+- [ ] Top-3 agreement, directional agreement
+- [ ] Same output explained, original features
+- [ ] Plain language + limitations
+
+**Section 3: Evaluation**
+- [ ] 30 + 50 rows, mean and median
+- [ ] 3 cases with reasons
+- [ ] 5-seed stability
+
+**Section 4: MLOps**
+- [ ] App loads artifacts, never retrains
+- [ ] Repo: code, experiment records, artifacts, pinned dependencies, README reproduction
+
+**Section 5: Report**
+- [ ] Modeling workflow, explainability findings, app and deployment with challenges
+- [ ] Links, contributions, AI declaration
+
+---
+
+## 9. Decision log
+| Decision | Evidence | Who / when |
+|---|---|---|
+| D1–D10 above | Multi-agent planning review with measurements (LightGBM SHAP additivity failure, XGBoost/RF exactness, CV AUCs, LIME timings, Streamlit Cloud Python 3.14 support, xgboost-cpu wheel sizes) | Planning review |
+| Plan reviewed by an outside model (as a zero-context agent and as a skeptic). **Adopted:** explicit widget keys and a load-sample callback for testability; integer inputs with `step=1`; deterministic top-k tie-break; LIME wrapper must map integer codes back to strings; tests use the evaluation rows; `packages.txt`/`libgomp1` fallback. **Rejected, with evidence:** computing the SHAP base value from 1000 rows (breaks additivity; it must equal the mean over the 100-row background actually used); caching one LIME explainer (constructor measured at 0.09 s for 1000 rows, and shared random state isn't reproducible); tuning the LIME kernel width or turning off discretization to raise R² (manufactures results); downgrading Python (3.14 wheels already installed locally, and Streamlit Cloud runs 3.14). | Plan review |
+| *(add new decisions here before changing §4)* | | |
