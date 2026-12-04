@@ -4,6 +4,34 @@
 
 ---
 
+## 00. Handoff: read this first if you're picking up the project
+Phase 1 (a working first draft) is **done and deployed**. The remaining work (Phases 2 and 3, tasks T8–T17 in §6) is being handed to the other team member. If you're that member's AI agent, start here.
+
+**Setup (one time)**
+1. Ask the repo owner to add your GitHub account as a collaborator (repo → Settings → Collaborators). Without that you can't push.
+2. Install **Python 3.14**. The pinned packages in `requirements.txt` are locked for 3.14; another version may fail to install or to load the saved model.
+3. Clone, create a venv, then `pip install -r requirements-dev.txt` (see §3 / README).
+4. Check that everything works before changing anything: `pytest -q` should report **17 passed**, and `streamlit run app.py` should open the app locally.
+
+**How the live app works**
+- It runs on Streamlit Community Cloud, on the **repo owner's** Streamlit account, and **redeploys automatically from `main`** on every push.
+- Anything pushed to `main` goes live, so work on a branch and merge only when `pytest -q` passes.
+- If the live app breaks after a push, only the repo owner can see its logs or reboot it. Tell them.
+- The live URL goes in README.md (still to be added).
+
+**What to do next**
+1. **T8**, the full training run (`python train.py`). It takes a long time (4 models, 5-fold CV), so run it in the background. Then follow T9 → T12 in order, then Phase 3 (T13–T17).
+2. Keep **§0** and the checkboxes up to date as you finish tasks.
+3. Add any change of approach to the **§9 decision log** before changing §4.
+
+**Team requirements from the brief (don't skip)**
+- **Both members must understand everything.** Keep the teach-backs and `report/viva-questions.md` (T16), even though one person is doing most of the remaining work.
+- **The report needs individual contributions.** Keep a contributions log from now on. Phase 1 (T0–T7 and the readability work in T13) plus the planning were done by the member who handed over.
+- **AI-tool declaration:** record which AI tools you use and for what, for report §4.
+- **Attribution (team preference):** don't add AI co-author or "generated with" lines to commits, pull requests or files.
+
+---
+
 ## 0. Current status
 - **Done:**
   - dataset, cleaning code, fixed split, leakage checks, environment (Python 3.14)
@@ -18,7 +46,7 @@
   - **T7:** deployed on Streamlit Cloud (add the URL to README.md)
   - **T13, pulled forward (readability):** plain-English labels and help for every input (`feature_labels.json`, checked against the dataset's `.names` file and the value ranges), grouped advanced inputs, intro + sidebar, "How to read this" under every result, results that stay on screen, a clearer summary. 17 tests passing.
 - **Now:** Phase 2 (§6), starting with T8, the full training run. T13's remaining parts (screenshots for the report) are done after the tuned model is in.
-- **Later:** Phase 2 (full tuning, test results, explanation evaluation), then Phase 3 (polish, report, submission). Both are in §6.
+- **Later:** Phase 3 (polish, report, submission), also in §6.
 - **Task map:**
   - Phase 1: T0 EDA, T1 drops, T2 quick training, T3 dependencies, T4 explainers, T5 tests, T6 interface, T7 test deploy
   - Phase 2: T8 full tuning, T9 test metrics + trade-off, T10 swap model, T11 explanation evaluation, T12 case analysis
