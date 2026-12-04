@@ -15,7 +15,9 @@
     - **T4** explainers: SHAP error about 1e-7, LIME R² 0.10–0.29
     - **T5** tests: 15 passing
     - **T6** working app, verified end to end in a browser
-- **Now:** **T7, test deploy to Streamlit Cloud.** It needs a team member's Streamlit account (see T7). Then Phase 2.
+  - **T7:** deployed on Streamlit Cloud (add the URL to README.md)
+  - **T13, pulled forward (readability):** plain-English labels and help for every input (`feature_labels.json`, checked against the dataset's `.names` file and the value ranges), grouped advanced inputs, intro + sidebar, "How to read this" under every result, results that stay on screen, a clearer summary. 17 tests passing.
+- **Now:** Phase 2 (§6), starting with T8, the full training run. T13's remaining parts (screenshots for the report) are done after the tuned model is in.
 - **Later:** Phase 2 (full tuning, test results, explanation evaluation), then Phase 3 (polish, report, submission). Both are in §6.
 - **Task map:**
   - Phase 1: T0 EDA, T1 drops, T2 quick training, T3 dependencies, T4 explainers, T5 tests, T6 interface, T7 test deploy
