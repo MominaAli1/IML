@@ -1,0 +1,3 @@
+model,cv_auc_mean,cv_auc_std,best_params,mean_fit_time,file_size_mb,shap_max_abs_error
+LogisticRegression,0.707715029054858,0.002133179609900941,"{""C"": 7.114476009343421, ""l1_ratio"": 0}",10.373111248016357,0.007185,
+XGBoost,0.7381172563799097,0.001216181762909344,"{""max_depth"": 4, ""learning_rate"": 0.05}",6.512498140335083,0.524273,

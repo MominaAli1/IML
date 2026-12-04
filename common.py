@@ -34,13 +34,19 @@ CHANNEL_COLS = [f"data_channel_is_{c}" for c in CHANNELS]
 
 # Columns that are not inputs: the URL is an ID, timedelta describes when the
 # data was scraped, shares is the raw target, is_weekend duplicates weekday.
-DROP_COLS = ["url", "timedelta", "shares", "is_weekend"]
+#
+# The last three are redundant (rule D3 in PLAN.md: constant, or a near-duplicate
+# pair with |r| > 0.85 whose removal costs less than 1 SD of CV AUC):
+#   n_non_stop_words         - constant
+#   rate_negative_words      - |r| = 0.997 with rate_positive_words
+#   n_non_stop_unique_tokens - |r| = 0.884 with n_unique_tokens
+# Dropping them left CV AUC unchanged (XGBoost 0.7402 -> 0.7399).
+DROP_COLS = [
+    "url", "timedelta", "shares", "is_weekend",
+    "n_non_stop_words", "rate_negative_words", "n_non_stop_unique_tokens",
+]
 
 CATEGORICAL_FEATURES = ["weekday", "channel"]
-
-# Likely redundant; drop (add to DROP_COLS) only after EDA confirms it:
-#   n_non_stop_words         - nearly constant (about 1.0 for every non-empty article)
-#   n_non_stop_unique_tokens - nearly a copy of n_unique_tokens
 
 
 def load_raw(path: Path = DATA_PATH) -> pd.DataFrame:

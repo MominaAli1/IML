@@ -1,0 +1,4 @@
+{
+  "model": "XGBoost",
+  "reason": "quick mode: XGBoost is the only black-box model trained"
+}

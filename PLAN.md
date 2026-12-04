@@ -5,8 +5,17 @@
 ---
 
 ## 0. Current status
-- **Done:** dataset, cleaning code, fixed train/test split, leakage checks, repo skeleton with fixed function signatures, environment (Python 3.14).
-- **Now:** **Phase 1, First working draft** (§5). Goal: a basic Streamlit interface that takes one article, predicts, and shows LIME + SHAP with all required diagnostics, running on a quick model, with automated tests passing and a test deploy on Streamlit Cloud.
+- **Done:**
+  - dataset, cleaning code, fixed split, leakage checks, environment (Python 3.14)
+  - **Phase 1, T0–T6:**
+    - **T0 EDA:** notebook plus figures and tables
+    - **T1** feature drops (43 features)
+    - **T2** `train.py --quick`: LR CV AUC 0.708, XGBoost 0.738
+    - **T3** pinned lock with `xgboost-cpu`
+    - **T4** explainers: SHAP error about 1e-7, LIME R² 0.10–0.29
+    - **T5** tests: 15 passing
+    - **T6** working app, verified end to end in a browser
+- **Now:** **T7, test deploy to Streamlit Cloud.** It needs a team member's Streamlit account (see T7). Then Phase 2.
 - **Later:** Phase 2 (full tuning, test results, explanation evaluation), then Phase 3 (polish, report, submission). Both are in §6.
 - **Task map:**
   - Phase 1: T0 EDA, T1 drops, T2 quick training, T3 dependencies, T4 explainers, T5 tests, T6 interface, T7 test deploy
@@ -393,4 +402,8 @@ The brief says every member must understand everything.
 |---|---|---|
 | D1–D10 above | Multi-agent planning review with measurements (LightGBM SHAP additivity failure, XGBoost/RF exactness, CV AUCs, LIME timings, Streamlit Cloud Python 3.14 support, xgboost-cpu wheel sizes) | Planning review |
 | Plan reviewed by an outside model (as a zero-context agent and as a skeptic). **Adopted:** explicit widget keys and a load-sample callback for testability; integer inputs with `step=1`; deterministic top-k tie-break; LIME wrapper must map integer codes back to strings; tests use the evaluation rows; `packages.txt`/`libgomp1` fallback. **Rejected, with evidence:** computing the SHAP base value from 1000 rows (breaks additivity; it must equal the mean over the 100-row background actually used); caching one LIME explainer (constructor measured at 0.09 s for 1000 rows, and shared random state isn't reproducible); tuning the LIME kernel width or turning off discretization to raise R² (manufactures results); downgrading Python (3.14 wheels already installed locally, and Streamlit Cloud runs 3.14). | Plan review |
+| **LR regularisation via `l1_ratio` ∈ {0, 1}** instead of `penalty` l1/l2 (0 = L2, 1 = L1). | `penalty` is deprecated in scikit-learn 1.9 and removed in 1.10. | Phase 1, T2 |
+| **Quick mode:** XGBoost fixed at `n_estimators=300, subsample=0.8, colsample_bytree=0.8`, sampling 2 of `max_depth` {4,5,6} × `learning_rate` {0.05, 0.1}. LR quick uses L2 only. | The plan gave starting values, not a quick search space. Quick CV AUC (3-fold): LR 0.7077, XGBoost 0.7381. | Phase 1, T2 |
+| **"Simpler model" order for the D2 tie-break:** XGBoost, then LightGBM, then RandomForest (`SIMPLICITY_ORDER` in `train.py`). | The plan didn't define "simpler". This order also favours the model with verified exact SHAP. | Phase 1, T2 |
+| **Three more correlated pairs found by EDA are kept:** `kw_max_min` / `kw_avg_min` (0.949), `kw_min_min` / `kw_max_max` (−0.856), `self_reference_max_shares` / `self_reference_avg_sharess` (0.850). | D3's rule needs both \|r\| > 0.85 **and** a measured CV-AUC cost < 1 SD. Only the 3 dropped features have the CV check. Revisit in Phase 2 if agreement results suggest credit-splitting. | Phase 1, T0 |
 | *(add new decisions here before changing §4)* | | |

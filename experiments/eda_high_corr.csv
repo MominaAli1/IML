@@ -1,0 +1,6 @@
+feature_a,feature_b,r,abs_r
+rate_positive_words,rate_negative_words,-0.9971,0.9971
+kw_max_min,kw_avg_min,0.9486,0.9486
+n_unique_tokens,n_non_stop_unique_tokens,0.8842,0.8842
+kw_min_min,kw_max_max,-0.8558,0.8558
+self_reference_max_shares,self_reference_avg_sharess,0.8501,0.8501

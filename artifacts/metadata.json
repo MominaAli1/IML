@@ -1,0 +1,378 @@
+{
+  "model_name": "XGBoost",
+  "trained_with": "quick",
+  "target": "popular",
+  "threshold_shares": 1400,
+  "features": [
+    "n_tokens_title",
+    "n_tokens_content",
+    "n_unique_tokens",
+    "num_hrefs",
+    "num_self_hrefs",
+    "num_imgs",
+    "num_videos",
+    "average_token_length",
+    "num_keywords",
+    "kw_min_min",
+    "kw_max_min",
+    "kw_avg_min",
+    "kw_min_max",
+    "kw_max_max",
+    "kw_avg_max",
+    "kw_min_avg",
+    "kw_max_avg",
+    "kw_avg_avg",
+    "self_reference_min_shares",
+    "self_reference_max_shares",
+    "self_reference_avg_sharess",
+    "LDA_00",
+    "LDA_01",
+    "LDA_02",
+    "LDA_03",
+    "LDA_04",
+    "global_subjectivity",
+    "global_sentiment_polarity",
+    "global_rate_positive_words",
+    "global_rate_negative_words",
+    "rate_positive_words",
+    "avg_positive_polarity",
+    "min_positive_polarity",
+    "max_positive_polarity",
+    "avg_negative_polarity",
+    "min_negative_polarity",
+    "max_negative_polarity",
+    "title_subjectivity",
+    "title_sentiment_polarity",
+    "abs_title_subjectivity",
+    "abs_title_sentiment_polarity",
+    "weekday",
+    "channel"
+  ],
+  "categorical": {
+    "weekday": [
+      "friday",
+      "monday",
+      "saturday",
+      "sunday",
+      "thursday",
+      "tuesday",
+      "wednesday"
+    ],
+    "channel": [
+      "bus",
+      "entertainment",
+      "lifestyle",
+      "other",
+      "socmed",
+      "tech",
+      "world"
+    ]
+  },
+  "numeric": {
+    "n_tokens_title": {
+      "min": 3.0,
+      "max": 20.0,
+      "median": 10.0,
+      "integer": true
+    },
+    "n_tokens_content": {
+      "min": 18.0,
+      "max": 8474.0,
+      "median": 422.0,
+      "integer": true
+    },
+    "n_unique_tokens": {
+      "min": 0.114963503597,
+      "max": 0.999999958333,
+      "median": 0.542763156109,
+      "integer": false
+    },
+    "num_hrefs": {
+      "min": 0.0,
+      "max": 304.0,
+      "median": 8.0,
+      "integer": true
+    },
+    "num_self_hrefs": {
+      "min": 0.0,
+      "max": 74.0,
+      "median": 3.0,
+      "integer": true
+    },
+    "num_imgs": {
+      "min": 0.0,
+      "max": 111.0,
+      "median": 1.0,
+      "integer": true
+    },
+    "num_videos": {
+      "min": 0.0,
+      "max": 91.0,
+      "median": 0.0,
+      "integer": true
+    },
+    "average_token_length": {
+      "min": 3.6,
+      "max": 8.04153354633,
+      "median": 4.67391304348,
+      "integer": false
+    },
+    "num_keywords": {
+      "min": 1.0,
+      "max": 10.0,
+      "median": 7.0,
+      "integer": true
+    },
+    "kw_min_min": {
+      "min": -1.0,
+      "max": 377.0,
+      "median": -1.0,
+      "integer": true
+    },
+    "kw_max_min": {
+      "min": 0.0,
+      "max": 298400.0,
+      "median": 660.0,
+      "integer": false
+    },
+    "kw_avg_min": {
+      "min": -1.0,
+      "max": 42827.8571429,
+      "median": 237.8,
+      "integer": false
+    },
+    "kw_min_max": {
+      "min": 0.0,
+      "max": 843300.0,
+      "median": 1400.0,
+      "integer": true
+    },
+    "kw_max_max": {
+      "min": 0.0,
+      "max": 843300.0,
+      "median": 843300.0,
+      "integer": true
+    },
+    "kw_avg_max": {
+      "min": 0.0,
+      "max": 843300.0,
+      "median": 241676.1,
+      "integer": false
+    },
+    "kw_min_avg": {
+      "min": -1.0,
+      "max": 3613.0398195,
+      "median": 1004.78365385,
+      "integer": false
+    },
+    "kw_max_avg": {
+      "min": 0.0,
+      "max": 298400.0,
+      "median": 4318.26160338,
+      "integer": false
+    },
+    "kw_avg_avg": {
+      "min": 0.0,
+      "max": 43567.6599458,
+      "median": 2855.30147938,
+      "integer": false
+    },
+    "self_reference_min_shares": {
+      "min": 0.0,
+      "max": 843300.0,
+      "median": 1300.0,
+      "integer": false
+    },
+    "self_reference_max_shares": {
+      "min": 0.0,
+      "max": 843300.0,
+      "median": 3000.0,
+      "integer": false
+    },
+    "self_reference_avg_sharess": {
+      "min": 0.0,
+      "max": 843300.0,
+      "median": 2300.0,
+      "integer": false
+    },
+    "LDA_00": {
+      "min": 0.0181819715401,
+      "max": 0.926994384393,
+      "median": 0.0334178296664,
+      "integer": false
+    },
+    "LDA_01": {
+      "min": 0.0181819524559,
+      "max": 0.925946986138,
+      "median": 0.0333454410933,
+      "integer": false
+    },
+    "LDA_02": {
+      "min": 0.0181819190697,
+      "max": 0.919999088666,
+      "median": 0.0400085406119,
+      "integer": false
+    },
+    "LDA_03": {
+      "min": 0.018181994461,
+      "max": 0.926533782685,
+      "median": 0.0400002756478,
+      "integer": false
+    },
+    "LDA_04": {
+      "min": 0.0181822786096,
+      "max": 0.927190809258,
+      "median": 0.0500000267625,
+      "integer": false
+    },
+    "global_subjectivity": {
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.456700218973,
+      "integer": false
+    },
+    "global_sentiment_polarity": {
+      "min": -0.39375,
+      "max": 0.727840909091,
+      "median": 0.122794563713,
+      "integer": false
+    },
+    "global_rate_positive_words": {
+      "min": 0.0,
+      "max": 0.155487804878,
+      "median": 0.0396659707724,
+      "integer": false
+    },
+    "global_rate_negative_words": {
+      "min": 0.0,
+      "max": 0.184931506849,
+      "median": 0.0156709108717,
+      "integer": false
+    },
+    "rate_positive_words": {
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.714285714286,
+      "integer": false
+    },
+    "avg_positive_polarity": {
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.362012987013,
+      "integer": false
+    },
+    "min_positive_polarity": {
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.1,
+      "integer": false
+    },
+    "max_positive_polarity": {
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.8,
+      "integer": false
+    },
+    "avg_negative_polarity": {
+      "min": -1.0,
+      "max": 0.0,
+      "median": -0.257619047619,
+      "integer": false
+    },
+    "min_negative_polarity": {
+      "min": -1.0,
+      "max": 0.0,
+      "median": -0.5,
+      "integer": false
+    },
+    "max_negative_polarity": {
+      "min": -1.0,
+      "max": 0.0,
+      "median": -0.1,
+      "integer": false
+    },
+    "title_subjectivity": {
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.125,
+      "integer": false
+    },
+    "title_sentiment_polarity": {
+      "min": -1.0,
+      "max": 1.0,
+      "median": 0.0,
+      "integer": false
+    },
+    "abs_title_subjectivity": {
+      "min": 0.0,
+      "max": 0.5,
+      "median": 0.5,
+      "integer": false
+    },
+    "abs_title_sentiment_polarity": {
+      "min": 0.0,
+      "max": 1.0,
+      "median": 0.0,
+      "integer": false
+    }
+  },
+  "defaults": {
+    "n_tokens_title": 10.0,
+    "n_tokens_content": 422.0,
+    "n_unique_tokens": 0.542763156109,
+    "num_hrefs": 8.0,
+    "num_self_hrefs": 3.0,
+    "num_imgs": 1.0,
+    "num_videos": 0.0,
+    "average_token_length": 4.67391304348,
+    "num_keywords": 7.0,
+    "kw_min_min": -1.0,
+    "kw_max_min": 660.0,
+    "kw_avg_min": 237.8,
+    "kw_min_max": 1400.0,
+    "kw_max_max": 843300.0,
+    "kw_avg_max": 241676.1,
+    "kw_min_avg": 1004.78365385,
+    "kw_max_avg": 4318.26160338,
+    "kw_avg_avg": 2855.30147938,
+    "self_reference_min_shares": 1300.0,
+    "self_reference_max_shares": 3000.0,
+    "self_reference_avg_sharess": 2300.0,
+    "LDA_00": 0.0334178296664,
+    "LDA_01": 0.0333454410933,
+    "LDA_02": 0.0400085406119,
+    "LDA_03": 0.0400002756478,
+    "LDA_04": 0.0500000267625,
+    "global_subjectivity": 0.456700218973,
+    "global_sentiment_polarity": 0.122794563713,
+    "global_rate_positive_words": 0.0396659707724,
+    "global_rate_negative_words": 0.0156709108717,
+    "rate_positive_words": 0.714285714286,
+    "avg_positive_polarity": 0.362012987013,
+    "min_positive_polarity": 0.1,
+    "max_positive_polarity": 0.8,
+    "avg_negative_polarity": -0.257619047619,
+    "min_negative_polarity": -0.5,
+    "max_negative_polarity": -0.1,
+    "title_subjectivity": 0.125,
+    "title_sentiment_polarity": 0.0,
+    "abs_title_subjectivity": 0.5,
+    "abs_title_sentiment_polarity": 0.0,
+    "weekday": "wednesday",
+    "channel": "world"
+  },
+  "cv_auc": {
+    "LogisticRegression": 0.7077,
+    "XGBoost": 0.7381
+  },
+  "test_metrics": {},
+  "versions": {
+    "python": "3.14.6",
+    "sklearn": "1.9.1",
+    "xgboost": "3.4.1",
+    "shap": "0.54.1",
+    "lightgbm": "4.7.0",
+    "pandas": "3.1.2",
+    "numpy": "2.5.5"
+  }
+}

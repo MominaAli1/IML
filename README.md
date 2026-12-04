@@ -16,6 +16,8 @@ Predicts whether a Mashable article will be **popular** (≥ 1,400 social-media 
 | `explainer_utils.py` | LIME/SHAP explanations, diagnostics, agreement metrics |
 | `evaluate_explanations.py` | Explanation evaluation on test rows, case studies, seed stability |
 | `app.py` | Streamlit app (loads saved artifacts, never retrains) |
+| `tests/` | Automated tests (`pytest -q`): data split, SHAP additivity, LIME/SHAP feature mapping, agreement math, app run and input validation |
+| `requirements.in` | Top-level dependency pins; `requirements.txt` is the full lock compiled from it |
 | `data/` | Raw CSV, attribute descriptions, saved test-set row IDs |
 | `experiments/` | Experiment records: CV results, test metrics, explanation evaluation |
 | `artifacts/` | Saved model pipeline, explainer background sample, metadata |
@@ -31,22 +33,28 @@ git clone https://github.com/MominaAli1/IML.git
 cd IML
 python -m venv .venv
 # Windows: .venv\Scripts\activate    macOS/Linux: source .venv/bin/activate
-pip install -r requirements.txt
-pip install ipykernel            # only needed to run eda.ipynb
+pip install -r requirements-dev.txt   # app + tests + notebook (the deployed app only needs requirements.txt)
 ```
+
+To change dependencies, edit `requirements.in`, then recompile the lock:
+`uv pip compile requirements.in --python-version 3.14 --universal -o requirements.txt`
 
 The dataset is included in `data/`. To download it again: <https://archive.ics.uci.edu/static/public/332/online+news+popularity.zip>, then place `OnlineNewsPopularity.csv` in `data/`.
 
 ## Reproduce the results
 
 ```bash
-python train.py                  # writes experiments/, artifacts/, figures/
-python evaluate_explanations.py  # writes experiments/explanation_*.csv, seed_stability.csv, figures/
+python train.py --quick          # first draft: LR + XGBoost, small search (~2 min) -> artifacts/, experiments/
+python train.py                  # full run: 4 models, 5-fold CV (slow; Phase 2)
+pytest -q                        # all tests should pass
 streamlit run app.py             # opens the app at http://localhost:8501
+python evaluate_explanations.py  # Phase 2: explanation evaluation (not implemented yet)
 ```
 
+`eda.ipynb` reproduces the EDA figures (`figures/eda_*.png`) and tables (`experiments/eda_*`).
+
 Options:
-- `python train.py --n-iter 5` runs a quick test (fewer hyperparameter settings per model).
+- `python train.py --n-iter 5` overrides the number of hyperparameter settings per model.
 - `python evaluate_explanations.py --n-obs 30` explains 30 test rows instead of the default 50.
 
 All randomness uses the seed in `common.py` (`SEED = 42`), and the test set is fixed by `data/test_ids.csv`.
