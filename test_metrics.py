@@ -1,6 +1,7 @@
-"""T9: score every tuned model ONCE on the held-out test set, and compare to the baseline.
+"""Score every tuned model ONCE on the held-out test set, and compare to the baseline.
 
-Run after `python train.py` (needs artifacts/tuned_models/*.joblib):
+Run after a full `python train.py`. It needs the git-ignored artifacts/tuned_models/*.joblib
+that only a full run creates, and stops if the saved artifacts come from `--quick`:
     python test_metrics.py
 
 Writes
@@ -29,7 +30,6 @@ from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, log_los
                              roc_curve)
 
 import common
-from train import BASELINE, FINAL_MODEL_FILE, METADATA_FILE, TUNED_DIR
 
 TEST_METRICS_FILE = common.EXPERIMENTS_DIR / "test_metrics.json"
 BOOTSTRAP_FILE = common.EXPERIMENTS_DIR / "auc_gap_bootstrap.json"
@@ -75,7 +75,8 @@ def lr_coefficients(pipeline) -> pd.DataFrame:
 
     Numeric inputs are standardized, so a coefficient is the change in log-odds per
     1 SD of that feature. One-hot columns (weekday_*, channel_*) are not scaled: their
-    coefficient is the log-odds change versus the category left out of the comparison.
+    coefficient is the log-odds change when that category is present. No category is
+    dropped, so there is no reference category: each category has its own coefficient.
     """
     names = pipeline["pre"].get_feature_names_out()
     coef = pipeline["model"].coef_.ravel()
@@ -93,19 +94,25 @@ def main() -> None:
         raise SystemExit(f"{TEST_METRICS_FILE.name} already exists. The test set should be scored once; "
                          "use --force only if the models were retrained.")
 
-    chosen = json.loads(FINAL_MODEL_FILE.read_text())["model"]
-    paths = sorted(TUNED_DIR.glob("*.joblib"))
-    if not paths:
-        raise SystemExit(f"No tuned models in {TUNED_DIR}. Run `python train.py` first.")
+    metadata = json.loads(common.METADATA_FILE.read_text(encoding="utf-8"))
+    if metadata.get("trained_with") != "full":
+        raise SystemExit(f"{common.METADATA_FILE.name} says trained_with: {metadata.get('trained_with')!r}, "
+                         "not 'full'. Run `python train.py` (without --quick) first.")
+    final = json.loads(common.FINAL_MODEL_FILE.read_text(encoding="utf-8"))
+    chosen = final["model"]
+    names = sorted([common.BASELINE] + [m["model"] for m in final["black_box_models"]])  # alphabetical, like test_metrics.json
+    missing = [n for n in names if not (common.TUNED_DIR / f"{n}.joblib").exists()]
+    if missing:
+        raise SystemExit(f"Tuned model file(s) missing in {common.TUNED_DIR}: {', '.join(missing)}. "
+                         "A full `python train.py` creates them (they are git-ignored).")
 
     _, test = common.get_split()
     X_test, y_test = common.split_xy(test)
     y = y_test.to_numpy()
 
     probas, metrics = {}, {}
-    for path in paths:
-        name = path.stem
-        probas[name] = joblib.load(path).predict_proba(X_test)[:, 1]
+    for name in names:
+        probas[name] = joblib.load(common.TUNED_DIR / f"{name}.joblib").predict_proba(X_test)[:, 1]
         metrics[name] = score(y, probas[name])
         print(f"{name:<20} " + "  ".join(f"{k} {v:.4f}" for k, v in metrics[name].items()))
 
@@ -137,20 +144,19 @@ def main() -> None:
     fig.tight_layout(); fig.savefig(common.FIGURES_DIR / "confusion_matrix.png", dpi=200); plt.close(fig)
 
     # Paired bootstrap of the AUC gap vs the interpretable baseline
-    gap = paired_bootstrap(y, probas[chosen], probas[BASELINE], common.SEED)
-    gap.update({"chosen_model": chosen, "baseline": BASELINE})
+    gap = paired_bootstrap(y, probas[chosen], probas[common.BASELINE], common.SEED)
+    gap.update({"chosen_model": chosen, "baseline": common.BASELINE})
     BOOTSTRAP_FILE.write_text(json.dumps(gap, indent=2), encoding="utf-8")
-    print(f"\nAUC gap {chosen} - {BASELINE}: {gap['auc_gap_point_estimate']:.4f} "
+    print(f"\nAUC gap {chosen} - {common.BASELINE}: {gap['auc_gap_point_estimate']:.4f} "
           f"(95% CI {gap['ci95_low']:.4f} to {gap['ci95_high']:.4f})")
 
     # What "built-in interpretability" looks like
-    coef = lr_coefficients(joblib.load(TUNED_DIR / f"{BASELINE}.joblib"))
+    coef = lr_coefficients(joblib.load(common.TUNED_DIR / f"{common.BASELINE}.joblib"))
     coef.to_csv(LR_COEF_FILE, index=False)
 
     # Record the chosen model's test metrics next to its CV scores
-    metadata = json.loads(METADATA_FILE.read_text())
     metadata["test_metrics"] = metrics[chosen]
-    METADATA_FILE.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    common.METADATA_FILE.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     print("Saved test_metrics.json, auc_gap_bootstrap.json, lr_coefficients.csv, 2 figures, metadata.json")
 
 
