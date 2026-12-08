@@ -21,3 +21,4 @@ workspace/
 
 # Local tool config (machine-specific paths)
 .claude/
+artifacts/tuned_models/

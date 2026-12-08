@@ -1,4 +1,33 @@
 {
   "model": "XGBoost",
-  "reason": "quick mode: XGBoost is the only black-box model trained"
+  "reason": "best admissible mean CV AUC is LightGBM (0.7420); XGBoost (0.7413) is the simplest admissible model within 1 SD (threshold 0.7388). Not admissible under D2: RandomForest (SHAP error 0.34, 23.3 MB).",
+  "trained_with": "full",
+  "gate": {
+    "shap_tolerance": 0.001,
+    "max_file_mb": 100,
+    "eval_rows": 50
+  },
+  "black_box_models": [
+    {
+      "model": "XGBoost",
+      "cv_auc_mean": 0.7413268929543124,
+      "file_size_mb": 1.628392,
+      "shap_max_abs_error": 2.5860377206310403e-07,
+      "shap_note": ""
+    },
+    {
+      "model": "LightGBM",
+      "cv_auc_mean": 0.7420397033194687,
+      "file_size_mb": 3.273702,
+      "shap_max_abs_error": 0.00011368174787784735,
+      "shap_note": ""
+    },
+    {
+      "model": "RandomForest",
+      "cv_auc_mean": 0.7270218594599125,
+      "file_size_mb": 23.271426,
+      "shap_max_abs_error": 0.3419073450916581,
+      "shap_note": ""
+    }
+  ]
 }
