@@ -1,0 +1,38 @@
+{
+  "row_id": 26668,
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4
+  ],
+  "features_in_top3_of_all_runs": [
+    "channel"
+  ],
+  "features_in_top10_of_all_runs": [
+    "channel",
+    "global_subjectivity",
+    "kw_avg_avg",
+    "kw_avg_min",
+    "kw_min_avg",
+    "kw_min_max",
+    "self_reference_avg_sharess",
+    "weekday"
+  ],
+  "top3_frequency": {
+    "channel": 5,
+    "kw_min_avg": 4,
+    "self_reference_avg_sharess": 4,
+    "kw_avg_avg": 2
+  },
+  "mean_pairwise_jaccard_top3": 0.65,
+  "min_pairwise_jaccard_top3": 0.5,
+  "lime_r2_per_seed": {
+    "0": 0.22727429372145747,
+    "1": 0.21073650568040725,
+    "2": 0.20432950697516505,
+    "3": 0.21393741793277699,
+    "4": 0.22528313027339586
+  }
+}

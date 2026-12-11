@@ -10,17 +10,18 @@ Predicts whether a Mashable article will be **popular** (≥ 1,400 social-media 
 
 | Path | Purpose |
 |---|---|
-| `common.py` | Paths, settings, data cleaning, fixed train/test split (shared by everything) |
+| `common.py` | Paths, settings, data cleaning, fixed train/test split, the 50 evaluation rows (shared by everything) |
 | `eda.ipynb` | Exploratory data analysis |
-| `train.py` | Model comparison, hyperparameter tuning, test evaluation, saves artifacts |
-| `explainer_utils.py` | LIME/SHAP explanations, diagnostics, agreement metrics |
-| `evaluate_explanations.py` | Explanation evaluation on test rows, case studies, seed stability |
+| `train.py` | Model comparison, hyperparameter tuning, SHAP gate, saves artifacts (never looks at test labels) |
+| `test_metrics.py` | Scores every tuned model once on the test set; bootstrap of the AUC gap to the baseline |
+| `explainer_utils.py` | LIME/SHAP explanations, diagnostics, agreement metrics, the bar chart used by the app and the report |
+| `evaluate_explanations.py` | Explanation evaluation on 50 test rows, case studies, seed stability |
 | `app.py` | Streamlit app (loads saved artifacts, never retrains) |
-| `tests/` | Automated tests (`pytest -q`): data split, SHAP additivity, LIME/SHAP feature mapping, agreement math, app run and input validation |
+| `tests/` | Automated tests (`pytest -q`): data split, SHAP additivity (including random forests), LIME/SHAP feature mapping, agreement math, model choice, case studies, bootstrap, artifact consistency, app run and input validation |
 | `requirements.in` | Top-level dependency pins; `requirements.txt` is the full lock compiled from it |
 | `data/` | Raw CSV, attribute descriptions, saved test-set row IDs |
 | `experiments/` | Experiment records: CV results, test metrics, explanation evaluation |
-| `artifacts/` | Saved model pipeline, explainer background sample, metadata |
+| `artifacts/` | Saved model pipeline, explainer background sample, metadata (`tuned_models/` is git-ignored: only a full `train.py` run creates it) |
 | `figures/` | EDA charts, ROC curves, confusion matrix, case-study and seed-stability plots |
 | `report/` | Project report |
 
@@ -45,17 +46,23 @@ The dataset is included in `data/`. To download it again: <https://archive.ics.u
 
 ```bash
 python train.py --quick          # first draft: LR + XGBoost, small search (~2 min) -> artifacts/, experiments/
-python train.py                  # full run: 4 models, 5-fold CV (slow; Phase 2)
+python train.py                  # full run: 4 models, 5-fold CV (slow); also saves artifacts/tuned_models/
+python test_metrics.py           # test-set scores of every tuned model (needs artifacts/tuned_models/)
+python evaluate_explanations.py  # LIME/SHAP evaluation on 50 test rows, case studies, seed stability
 pytest -q                        # all tests should pass
 streamlit run app.py             # opens the app at http://localhost:8501
-python evaluate_explanations.py  # Phase 2: explanation evaluation (not implemented yet)
 ```
+
+Run order for the full results: `train.py`, then `test_metrics.py`, then `evaluate_explanations.py`.
+`test_metrics.py` needs the git-ignored `artifacts/tuned_models/` that a full `train.py` run creates (it stops with a message if
+the saved artifacts come from `--quick` or a model file is missing), and it refuses to run twice unless `--force` is given.
 
 `eda.ipynb` reproduces the EDA figures (`figures/eda_*.png`) and tables (`experiments/eda_*`).
 
 Options:
 - `python train.py --n-iter 5` overrides the number of hyperparameter settings per model.
-- `python evaluate_explanations.py --n-obs 30` explains 30 test rows instead of the default 50.
+- `python train.py --quick` refuses to overwrite artifacts from a full run (metadata says `trained_with: "full"`); add `--force` to overwrite them anyway.
+- `python evaluate_explanations.py --n-obs 30` explains 30 test rows instead of the default 50. Its files get an `_n30` suffix, so the 50-row results and figures are not overwritten.
 
 All randomness uses the seed in `common.py` (`SEED = 42`), and the test set is fixed by `data/test_ids.csv`.
 

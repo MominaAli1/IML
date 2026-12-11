@@ -29,7 +29,6 @@ import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
-from matplotlib.figure import Figure
 
 import common
 import explainer_utils
@@ -49,17 +48,14 @@ GROUP_INFO = {
     "Topics": "How closely the article matches five unnamed themes found automatically in the text.",
     "Tone & sentiment": "How positive, negative or opinionated the article and its headline are.",
 }
-DATASET_ROWS = 38_462  # articles in the cleaned UCI Online News Popularity dataset
-TOP_N_CHART = 10
-UP_COLOR, DOWN_COLOR = "#2e7d32", "#c62828"  # green = towards popular, red = away
 
 
 @st.cache_resource
 def load_artifacts():
     """Load the model, background sample, metadata and SHAP explainer once."""
-    model = joblib.load(common.ARTIFACTS_DIR / "best_model.joblib")
-    background = pd.read_csv(common.ARTIFACTS_DIR / "background_sample.csv")
-    metadata = json.loads((common.ARTIFACTS_DIR / "metadata.json").read_text(encoding="utf-8"))
+    model = joblib.load(common.MODEL_FILE)
+    background = pd.read_csv(common.BACKGROUND_FILE)
+    metadata = json.loads(common.METADATA_FILE.read_text(encoding="utf-8"))
     shap_explainer = explainer_utils.build_shap_explainer(model, background)
     return model, background, metadata, shap_explainer
 
@@ -67,30 +63,13 @@ def load_artifacts():
 @st.cache_resource
 def load_labels() -> dict:
     """Load the plain-English feature labels, help texts and groups once."""
-    return json.loads((common.ROOT / "feature_labels.json").read_text(encoding="utf-8"))
+    return common.load_labels()
 
 
 # ---------------------------------------------------------------- wording helpers
 def label(feature: str) -> str:
     """Readable label of a feature, e.g. 'kw_avg_avg' -> 'Typical keyword: average shares'."""
     return load_labels()["features"][feature]["label"]
-
-
-def category_name(feature: str, code: str) -> str:
-    """Readable name of a category code, e.g. ('channel', 'bus') -> 'Business'."""
-    return load_labels()["_categories"][feature].get(code, code)
-
-
-def format_number(value: float) -> str:
-    """Short readable number: 3,120 for large values, 0.123 for small ones."""
-    return f"{value:,.0f}" if abs(value) >= 100 else f"{value:.3g}"
-
-
-def format_value(feature: str, value) -> str:
-    """An article's value of one feature, as shown to the user."""
-    if isinstance(value, str):
-        return category_name(feature, value)
-    return format_number(value)
 
 
 def likelihood_words(probability: float) -> str:
@@ -130,7 +109,7 @@ def render_sidebar(metadata: dict) -> None:
             f"- **Accuracy:** cross-validated AUC "
             f"{f'{auc:.2f}' if auc is not None else 'not recorded'} "
             "(0.5 = guessing, 1.0 = perfect)\n"
-            f"- **Data:** UCI Online News Popularity, {DATASET_ROWS:,} Mashable articles, "
+            f"- **Data:** UCI Online News Popularity, {common.N_CLEAN_ROWS:,} Mashable articles, "
             f"{len(metadata['features'])} features\n"
             f"- **Popular** means at least {metadata['threshold_shares']:,} shares\n"
             "- The app never retrains: it only loads the saved model files."
@@ -166,10 +145,11 @@ def render_widget(feature: str, metadata: dict) -> None:
     if feature in metadata["categorical"]:
         # Options stay the raw codes (the model needs them); only their display is readable.
         st.selectbox(label(feature), metadata["categorical"][feature], key=feature, help=help_text,
-                     format_func=lambda code: category_name(feature, code))
+                     format_func=lambda code: explainer_utils.format_value(load_labels(), feature, code))
         return
     stats = metadata["numeric"][feature]
-    help_text += f" Training range: {format_number(stats['min'])} to {format_number(stats['max'])}."
+    help_text += (f" Training range: {explainer_utils.format_number(stats['min'])} "
+                  f"to {explainer_utils.format_number(stats['max'])}.")
     # No min_value/max_value on purpose: out-of-range values must reach validate().
     if stats["integer"]:
         st.number_input(label(feature), step=1, format="%d", key=feature, help=help_text)
@@ -243,11 +223,17 @@ def predict_and_explain(inputs: dict) -> dict:
     x = to_frame(inputs, background)
     lime_explainer = explainer_utils.build_lime_explainer(
         background, metadata["features"], common.CATEGORICAL_FEATURES, metadata["categorical"])
+    lime = explainer_utils.explain_lime(lime_explainer, model, x, seed=common.SEED)
+    shap_result = explainer_utils.explain_shap(shap_explainer, model, x)
+    # The charts are drawn once here and stored with the results, so a rerun only redisplays them.
+    names = {f: label(f) for f in metadata["features"]}
     return {
         "inputs": dict(inputs),
         "probability": float(explainer_utils.predict_popular(model, x)[0]),
-        "lime": explainer_utils.explain_lime(lime_explainer, model, x, seed=common.SEED),
-        "shap": explainer_utils.explain_shap(shap_explainer, model, x),
+        "lime": lime,
+        "shap": shap_result,
+        "lime_chart": explainer_utils.bar_chart(lime["weights"], names, "LIME: top 10 properties"),
+        "shap_chart": explainer_utils.bar_chart(shap_result["values"], names, "SHAP: top 10 properties"),
     }
 
 
@@ -265,23 +251,7 @@ def on_predict(metadata: dict) -> None:
 
 
 # ---------------------------------------------------------------- output
-def bar_chart(weights: dict, title: str):
-    """Horizontal bar chart of the top features (green = up, red = down)."""
-    top = explainer_utils.top_k(weights, TOP_N_CHART)[::-1]  # largest at the top
-    values = [weights[f] for f in top]
-    # A plain Figure (not pyplot) keeps no global state, so it is safe in a web server.
-    fig = Figure(figsize=(7, 0.4 * len(top) + 1))
-    ax = fig.subplots()
-    ax.barh([label(f) for f in top], values,
-            color=[UP_COLOR if v > 0 else DOWN_COLOR for v in values])
-    ax.axvline(0, color="black", linewidth=0.8)
-    ax.set_xlabel("effect on probability of 'popular'")
-    ax.set_title(title)
-    fig.tight_layout()
-    return fig
-
-
-def render_prediction(probability: float) -> None:
+def render_prediction(probability: float, metadata: dict) -> None:
     """Predicted class plus both class probabilities."""
     st.header("2. Prediction")
     predicted = "Popular" if probability >= 0.5 else "Not popular"
@@ -293,16 +263,16 @@ def render_prediction(probability: float) -> None:
     c1.metric("P(popular)", f"{probability:.1%}")
     c2.metric("P(not popular)", f"{1 - probability:.1%}")
     st.caption("How to read this: P(popular) is the model's estimated chance that the article gets "
-               "at least 1,400 shares. At 50% or more the model predicts 'Popular'.")
+               f"at least {metadata['threshold_shares']:,} shares. At 50% or more the model predicts 'Popular'.")
 
 
-def render_lime(lime: dict) -> None:
+def render_lime(lime: dict, chart) -> None:
     """LIME chart and its diagnostics."""
     st.header("3. LIME explanation")
     st.caption("How to read this: LIME builds a simple straight-line approximation of the model "
                "around this one article. Each bar is a property's effect on the probability of "
                "'popular': green pushes it up, red pushes it down.")
-    st.pyplot(bar_chart(lime["weights"], "LIME: top 10 properties"))
+    st.pyplot(chart)
     c1, c2, c3 = st.columns(3)
     c1.metric("Fidelity R² (weighted)", f"{lime['fidelity_r2']:.3f}")
     c2.metric("Black-box probability", f"{lime['model_pred']:.4f}")
@@ -313,14 +283,14 @@ def render_lime(lime: dict) -> None:
                "is the real model's.")
 
 
-def render_shap(shap_result: dict) -> None:
+def render_shap(shap_result: dict, chart) -> None:
     """SHAP chart and its diagnostics, including the output scale."""
     st.header("4. SHAP explanation")
     st.caption("How to read this: SHAP starts from the baseline (the model's average prediction) "
                "and splits the difference to this article's prediction fairly among its properties. "
                "The bars add up exactly from the baseline to this prediction: green pushes it up, "
                "red pushes it down.")
-    st.pyplot(bar_chart(shap_result["values"], "SHAP: top 10 properties"))
+    st.pyplot(chart)
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Baseline (expected value)", f"{shap_result['base_value']:.4f}")
     c2.metric("Reconstructed output", f"{shap_result['reconstructed']:.4f}")
@@ -370,7 +340,8 @@ def factor_list(features: list[str], inputs: dict) -> str:
     """Readable 'label = value' list of an article's factors."""
     if not features:
         return "none"
-    return "; ".join(f"**{label(f)}** = {format_value(f, inputs[f])}" for f in features)
+    return "; ".join(f"**{label(f)}** = {explainer_utils.format_value(load_labels(), f, inputs[f])}"
+                     for f in features)
 
 
 def render_summary(results: dict, metadata: dict) -> None:
@@ -403,9 +374,9 @@ def render_summary(results: dict, metadata: dict) -> None:
 
 def render_results(results: dict, metadata: dict) -> None:
     """All result sections for one stored prediction."""
-    render_prediction(results["probability"])
-    render_lime(results["lime"])
-    render_shap(results["shap"])
+    render_prediction(results["probability"], metadata)
+    render_lime(results["lime"], results["lime_chart"])
+    render_shap(results["shap"], results["shap_chart"])
     render_agreement(results["lime"]["weights"], results["shap"]["values"])
     render_summary(results, metadata)
 

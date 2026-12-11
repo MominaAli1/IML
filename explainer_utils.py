@@ -1,7 +1,7 @@
-"""LIME and SHAP explanations plus the diagnostics and agreement metrics.
+"""LIME and SHAP explanations, agreement metrics, and the bar chart and labels both use.
 
-Used by both app.py and evaluate_explanations.py, so the numbers shown in
-the app match the numbers in the report.
+Used by both app.py and evaluate_explanations.py, so the numbers and charts
+shown in the app match the ones in the report.
 
 Rules that keep the two methods comparable (PLAN.md D4-D6):
 - Same output: both explain the predicted probability of "popular"
@@ -19,6 +19,7 @@ import numpy as np
 import pandas as pd
 import shap
 from lime.lime_tabular import LimeTabularExplainer
+from matplotlib.figure import Figure
 
 import common
 
@@ -26,6 +27,8 @@ OUTPUT_SCALE = "probability of class 'popular'"
 
 SHAP_BACKGROUND_ROWS = 100  # shap silently subsamples to 100 above this (D5)
 LIME_NUM_SAMPLES = 5000
+
+UP_COLOR, DOWN_COLOR = "#2e7d32", "#c62828"  # green = towards popular, red = away
 
 
 def predict_popular(model, X):
@@ -70,7 +73,10 @@ def explain_shap(explainer, model, x) -> dict:
     """
     pre = model["pre"]
     columns = pre.get_feature_names_out()
-    raw_values = np.asarray(explainer.shap_values(pre.transform(x))).reshape(-1)
+    raw_values = np.asarray(explainer.shap_values(pre.transform(x)))
+    if raw_values.ndim == 3:  # random forests: one array per class, shape (rows, columns, 2)
+        raw_values = raw_values[:, :, 1]  # keep "popular", or the two classes interleave
+    raw_values = raw_values.reshape(-1)
 
     values = {}
     for column, value in zip(columns, raw_values):
@@ -208,3 +214,36 @@ def directional_agreement(lime_weights: dict, shap_values: dict, k: int = 3) -> 
         return None
     same_sign = sum((lime_weights[f] > 0) == (shap_values[f] > 0) for f in shared)
     return same_sign / len(shared)
+
+
+# ---------------------------------------------------------------- labels and charts
+def format_number(value: float) -> str:
+    """Short readable number: 3,120 for large values, 0.123 for small ones, no trailing '.00'."""
+    return f"{value:,.0f}" if abs(value) >= 100 else f"{value:.3g}"
+
+
+def format_value(labels: dict, feature: str, value) -> str:
+    """A feature value as shown to people: categories by their plain name, numbers shortened."""
+    if isinstance(value, str):
+        return labels["_categories"][feature].get(value, value)
+    return format_number(value)
+
+
+def bar_chart(weights: dict, names: dict, title: str, xlabel: str = "effect on probability of 'popular'",
+              n: int = 10, width: float = 7) -> Figure:
+    """Horizontal bar chart of the top n features (green = up, red = down).
+
+    `names` maps each feature to the text shown next to its bar. A plain
+    Figure (not pyplot) keeps no global state, so it is safe in a web server;
+    save it with fig.savefig(path).
+    """
+    top = top_k(weights, n)[::-1]  # largest at the top
+    values = [weights[f] for f in top]
+    fig = Figure(figsize=(width, 0.4 * len(top) + 1))
+    ax = fig.subplots()
+    ax.barh([names[f] for f in top], values, color=[UP_COLOR if v > 0 else DOWN_COLOR for v in values])
+    ax.axvline(0, color="black", linewidth=0.8)
+    ax.set_xlabel(xlabel)
+    ax.set_title(title)
+    fig.tight_layout()
+    return fig

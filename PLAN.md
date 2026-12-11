@@ -5,13 +5,13 @@
 ---
 
 ## 00. Handoff: read this first if you're picking up the project
-Phase 1 (a working first draft) is **done and deployed**. The remaining work (Phases 2 and 3, tasks T8–T17 in §6) is being handed to the other team member. If you're that member's AI agent, start here.
+Phase 1 (a working first draft) is **done and deployed**. Phase 2 is mostly done: T8, T9 and T11 are finished and T10's artifacts are in the Phase 2 branch. What remains is **T12 and Phase 3 (T13–T17 in §6)**, being handed to the other team member. If you're that member's AI agent, start here.
 
 **Setup (one time)**
 1. Ask the repo owner to add your GitHub account as a collaborator (repo → Settings → Collaborators). Without that you can't push.
 2. Install **Python 3.14**. The pinned packages in `requirements.txt` are locked for 3.14; another version may fail to install or to load the saved model.
 3. Clone, create a venv, then `pip install -r requirements-dev.txt` (see §3 / README).
-4. Check that everything works before changing anything: `pytest -q` should report **17 passed**, and `streamlit run app.py` should open the app locally.
+4. Check that everything works before changing anything: `pytest -q` should report **30 passed**, and `streamlit run app.py` should open the app locally.
 
 **How the live app works**
 - It runs on Streamlit Community Cloud, on the **repo owner's** Streamlit account, and **redeploys automatically from `main`** on every push.
@@ -20,9 +20,10 @@ Phase 1 (a working first draft) is **done and deployed**. The remaining work (Ph
 - The live URL goes in README.md (still to be added).
 
 **What to do next**
-1. **T8**, the full training run (`python train.py`). It takes a long time (4 models, 5-fold CV), so run it in the background. Then follow T9 → T12 in order, then Phase 3 (T13–T17).
-2. Keep **§0** and the checkboxes up to date as you finish tasks.
-3. Add any change of approach to the **§9 decision log** before changing §4.
+1. Merge the Phase 2 branch. B then redeploys so the live app runs the tuned model (the last step of T10). The full results already exist (§0): don't rerun `python train.py` or `test_metrics.py` (the test set is scored once). To check the code, run `pytest -q` and `python evaluate_explanations.py`.
+2. **T12**, the case analysis, using `experiments/case_studies.csv`, `seed_stability*` and `figures/case_*`. Then Phase 3 (T13–T17).
+3. Keep **§0** and the checkboxes up to date as you finish tasks.
+4. Add any change of approach to the **§9 decision log** before changing §4.
 
 **Team requirements from the brief (don't skip)**
 - **Both members must understand everything.** Keep the teach-backs and `report/viva-questions.md` (T16), even though one person is doing most of the remaining work.
@@ -45,8 +46,14 @@ Phase 1 (a working first draft) is **done and deployed**. The remaining work (Ph
     - **T6** working app, verified end to end in a browser
   - **T7:** deployed on Streamlit Cloud (add the URL to README.md)
   - **T13, pulled forward (readability):** plain-English labels and help for every input (`feature_labels.json`, checked against the dataset's `.names` file and the value ranges), grouped advanced inputs, intro + sidebar, "How to read this" under every result, results that stay on screen, a clearer summary. 17 tests passing.
-- **Now:** Phase 2 (§6), starting with T8, the full training run. T13's remaining parts (screenshots for the report) are done after the tuned model is in.
-- **Later:** Phase 3 (polish, report, submission), also in §6.
+  - **Phase 2, in the Phase 2 branch:**
+    - **T8** full training (`python train.py`), selection rule D2: CV AUC LR 0.708, XGBoost 0.741, LightGBM 0.742, RandomForest 0.727. **XGBoost deployed**, chosen by the 1-SD simplicity rule (LightGBM is only 0.0007 better). All three black-box models pass the SHAP gate: XGBoost 2.6e-7, LightGBM 1.1e-4, RandomForest 5.4e-9 (after the RF correction in §9)
+    - **T9** test set (7,693 rows), scored once: ROC-AUC LR 0.709, XGBoost 0.745, LightGBM 0.746, RandomForest 0.729. XGBoost: accuracy 0.682, F1 0.708. AUC gap XGBoost minus LR **+0.037** (95% bootstrap CI 0.030 to 0.044)
+    - **T10** the full-mode artifacts are in the branch; the redeploy of the live app is still to do
+    - **T11** `evaluate_explanations.py` on 50 test rows: LIME R² mean 0.204 (median 0.208, range 0.08–0.38); SHAP max |error| 2.6e-7; top-3 agreement mean 0.70 (first 30: 0.72); directional agreement 1.0 on the 48 rows where it is defined. Seed stability on row 26668: mean pairwise Jaccard 0.65, `channel` in the top 3 for all 5 seeds
+    - 30 tests passing
+- **Now:** the redeploy (end of T10), then **T12** (case analysis). T13's remaining parts (screenshots for the report) are done after the tuned model is live.
+- **Next after that:** Phase 3 (polish, report, submission), also in §6.
 - **Task map:**
   - Phase 1: T0 EDA, T1 drops, T2 quick training, T3 dependencies, T4 explainers, T5 tests, T6 interface, T7 test deploy
   - Phase 2: T8 full tuning, T9 test metrics + trade-off, T10 swap model, T11 explanation evaluation, T12 case analysis
@@ -330,7 +337,7 @@ Write it in `report/` (Markdown or Word, exported to PDF). Every figure and tabl
 
 | Section | Owner | Contents |
 |---|---|---|
-| §1 Modeling workflow | A | Problem and dataset, cleaning decisions table (T0), EDA figures, leakage safeguards (D10), experiments table, selection rule (D2) and why LightGBM wasn't deployed, test metrics, trade-off with the bootstrap CI |
+| §1 Modeling workflow | A | Problem and dataset, cleaning decisions table (T0), EDA figures, leakage safeguards (D10), experiments table, selection rule (D2) and why XGBoost was chosen over LightGBM (the 1-SD simplicity rule; LightGBM also passes the SHAP gate, so do not say it failed it), test metrics, trade-off with the bootstrap CI |
 | §2 Explainability findings | both | LIME/SHAP implementation (D4–D6: scale, background, one-hot mapping), the summary table (30 and 50 columns), directional-agreement caveat, 3 case studies, seed stability, limitations |
 | §3 Application and deployment | B | Screenshots annotated with the §1.2 requirement each satisfies, architecture diagram (artifacts → app → Streamlit Cloud), MLOps practices (pinned lock, saved artifacts, no retraining, tests), challenges and fixes from `report/deploy-log.md` (e.g. LightGBM SHAP additivity, dependency pinning) |
 | §4 Links and team notes | both | App and repo links, contributions table (who did what, from the contributions log), AI-tool declaration (which AI tools were used and for what) |
@@ -344,7 +351,7 @@ The brief says every member must understand everything.
   - Why both explain probabilities?
   - What does "interventional" mean in SHAP?
   - Why is LIME's R² low here?
-  - Why was LightGBM rejected?
+  - Why was XGBoost chosen over LightGBM? (Answer: the 1-SD simplicity rule, not SHAP: tuned LightGBM passes the SHAP gate.)
   - How is the one-hot SHAP summed back?
   - What does directional agreement actually test?
   - What would leak if we scaled before splitting?
@@ -436,4 +443,7 @@ The brief says every member must understand everything.
 | **Quick mode:** XGBoost fixed at `n_estimators=300, subsample=0.8, colsample_bytree=0.8`, sampling 2 of `max_depth` {4,5,6} × `learning_rate` {0.05, 0.1}. LR quick uses L2 only. | The plan gave starting values, not a quick search space. Quick CV AUC (3-fold): LR 0.7077, XGBoost 0.7381. | Phase 1, T2 |
 | **"Simpler model" order for the D2 tie-break:** XGBoost, then LightGBM, then RandomForest (`SIMPLICITY_ORDER` in `train.py`). | The plan didn't define "simpler". This order also favours the model with verified exact SHAP. | Phase 1, T2 |
 | **Three more correlated pairs found by EDA are kept:** `kw_max_min` / `kw_avg_min` (0.949), `kw_min_min` / `kw_max_max` (−0.856), `self_reference_max_shares` / `self_reference_avg_sharess` (0.850). | D3's rule needs both \|r\| > 0.85 **and** a measured CV-AUC cost < 1 SD. Only the 3 dropped features have the CV check. Revisit in Phase 2 if agreement results suggest credit-splitting. | Phase 1, T0 |
+| **XGBoost was chosen by the 1-SD simplicity rule, not because anything else failed.** Tuned LightGBM has the best mean CV AUC (0.7420) and passes the SHAP gate (1.1e-4); XGBoost (0.7413) is within 1 SD (threshold 0.7388) and is simpler. The report must **not** say LightGBM was rejected because of SHAP (that was true only for the untuned LightGBM in D1). | `experiments/model_comparison.csv`, `experiments/final_model.json`. Test AUC agrees: XGBoost 0.7455, LightGBM 0.7456. | Phase 2, T8 |
+| **Random Forest SHAP correction.** `explain_shap` flattened shap's output without checking its shape; for random forests it is (1, columns, 2), so the two classes interleaved and values landed on the wrong columns. Fixed: take class 1 (`[:, :, 1]`). The earlier "RF SHAP error 0.342, fails D2" was this bug, not a property of the model. Only RF's `shap_max_abs_error` (0.3419 → 5.4e-9) and the "not admissible" sentence in `final_model.json` changed. RF is now admissible (23.3 MB) but its CV AUC (0.727) is far below XGBoost's, so the choice is unchanged. | Refit RF on the full train split with the saved best parameters: the old code reproduced 0.3419073 on the 50 evaluation rows (same model), the fixed code gives 5.4e-9. `train.choose_model` on the corrected table still picks XGBoost. Regression test with a small RF in `tests/test_explainer_utils.py`. | Phase 2 review |
+| **The SHAP gate uses 50 test rows' inputs, but no labels,** so it is not a performance leak. | The gate only checks that baseline + SHAP values equal the model's own output on those rows; no test label or metric enters the model choice. The test labels are used only in `test_metrics.py` and for reporting. | Phase 2 review |
 | *(add new decisions here before changing §4)* | | |

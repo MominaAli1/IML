@@ -1,6 +1,6 @@
 {
   "model_name": "XGBoost",
-  "trained_with": "quick",
+  "trained_with": "full",
   "target": "popular",
   "threshold_shares": 1400,
   "features": [
@@ -362,12 +362,19 @@
     "channel": "world"
   },
   "cv_auc": {
-    "LogisticRegression": 0.7077,
-    "XGBoost": 0.7381
+    "LogisticRegression": 0.7084,
+    "XGBoost": 0.7413,
+    "LightGBM": 0.742,
+    "RandomForest": 0.727
   },
-  "test_metrics": {},
+  "test_metrics": {
+    "roc_auc": 0.7454922021337244,
+    "accuracy": 0.681658650721435,
+    "f1": 0.7080700917868638,
+    "log_loss": 0.5925437211990356
+  },
   "versions": {
-    "python": "3.14.6",
+    "python": "3.14.3",
     "sklearn": "1.9.1",
     "xgboost": "3.4.1",
     "shap": "0.54.1",

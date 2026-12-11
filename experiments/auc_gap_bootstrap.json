@@ -1,0 +1,11 @@
+{
+  "n_resamples": 1000,
+  "seed": 42,
+  "auc_gap_point_estimate": 0.036923575481173976,
+  "auc_gap_bootstrap_mean": 0.036900040684043456,
+  "ci95_low": 0.030279671759635654,
+  "ci95_high": 0.0436318656129927,
+  "ci_excludes_zero": true,
+  "chosen_model": "XGBoost",
+  "baseline": "LogisticRegression"
+}

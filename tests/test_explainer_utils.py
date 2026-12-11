@@ -1,9 +1,12 @@
 """LIME/SHAP explanations on the first 10 evaluation rows, plus agreement metrics."""
 
 import pytest
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.pipeline import Pipeline
 
 import common
 import explainer_utils as eu
+import train
 
 
 def test_shap_reconstruction_error(explanations):
@@ -56,3 +59,15 @@ def test_directional_agreement_none_without_overlap():
     shap = {"d": 1.0, "e": 0.9, "f": 0.8}
     assert eu.top_k_agreement(lime, shap) == 0
     assert eu.directional_agreement(lime, shap) is None
+
+
+def test_shap_random_forest_is_additive(split):
+    """shap returns one array per class for random forests; mixing them up once gave errors of 0.3."""
+    train_df, _ = split
+    X, y = common.split_xy(train_df.head(600))
+    pre = train.build_preprocessor(common.numeric_features(train_df), common.CATEGORICAL_FEATURES, scale=False)
+    forest = RandomForestClassifier(n_estimators=5, max_depth=4, random_state=0)
+    pipeline = Pipeline([("pre", pre), ("model", forest)]).fit(X, y)
+    explainer = eu.build_shap_explainer(pipeline, X)
+    for i in range(3):
+        assert eu.explain_shap(explainer, pipeline, X.iloc[[i]])["abs_error"] < 1e-3
