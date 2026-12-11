@@ -1,10 +1,11 @@
-"""Shared settings, data loading, cleaning and the fixed train/test split.
+"""Shared settings, file paths, data loading, cleaning and the fixed train/test split.
 
-Every other file (train.py, explainer_utils.py, evaluate_explanations.py,
-app.py, eda.ipynb) imports from here, so the data is prepared the same way
-everywhere.
+Every other file (train.py, test_metrics.py, explainer_utils.py,
+evaluate_explanations.py, app.py, eda.ipynb) imports from here, so the data is
+prepared the same way everywhere.
 """
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -17,6 +18,16 @@ TEST_IDS_PATH = ROOT / "data" / "test_ids.csv"
 ARTIFACTS_DIR = ROOT / "artifacts"
 EXPERIMENTS_DIR = ROOT / "experiments"
 FIGURES_DIR = ROOT / "figures"
+LABELS_FILE = ROOT / "feature_labels.json"
+
+# Saved by train.py (the app and test_metrics.py only load them).
+MODEL_FILE = ARTIFACTS_DIR / "best_model.joblib"
+BACKGROUND_FILE = ARTIFACTS_DIR / "background_sample.csv"
+METADATA_FILE = ARTIFACTS_DIR / "metadata.json"
+TUNED_DIR = ARTIFACTS_DIR / "tuned_models"  # git-ignored: every tuned model, for test_metrics.py
+CV_RESULTS_FILE = EXPERIMENTS_DIR / "cv_results.csv"
+COMPARISON_FILE = EXPERIMENTS_DIR / "model_comparison.csv"
+FINAL_MODEL_FILE = EXPERIMENTS_DIR / "final_model.json"
 
 # ---------------------------------------------------------------- settings
 SEED = 42
@@ -24,7 +35,10 @@ TEST_SIZE = 0.20
 POPULAR_THRESHOLD = 1400  # shares >= 1400 -> popular (threshold used by the dataset authors)
 N_EVAL_OBS = 50           # brief says 30 in Sec. 3 and 50 in Sec. 5; 50 covers both
 N_LIME_SEEDS = 5
+N_CLEAN_ROWS = 38_462     # rows left after clean()
 TARGET = "popular"
+BASELINE = "LogisticRegression"  # the interpretable baseline model
+SHAP_TOLERANCE = 1e-3     # rule D2: max |SHAP reconstruction error| allowed
 
 # ---------------------------------------------------------------- feature groups
 WEEKDAYS = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -88,6 +102,7 @@ def feature_columns(df: pd.DataFrame) -> list[str]:
 
 
 def numeric_features(df: pd.DataFrame) -> list[str]:
+    """Input features that are not categorical."""
     return [c for c in feature_columns(df) if c not in CATEGORICAL_FEATURES]
 
 
@@ -117,4 +132,19 @@ def get_split(df: pd.DataFrame | None = None) -> tuple[pd.DataFrame, pd.DataFram
 
 
 def split_xy(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series]:
+    """Split a cleaned dataframe into inputs and target."""
     return df[feature_columns(df)], df[TARGET]
+
+
+def evaluation_rows(df: pd.DataFrame, n: int = N_EVAL_OBS) -> pd.DataFrame:
+    """The rows used to evaluate the explanations: a fixed random sample of `df` (the test rows).
+
+    train.py, evaluate_explanations.py and the tests all call this, so they use
+    the same rows. The first 30 rows are a prefix of the 50.
+    """
+    return df.sample(max(N_EVAL_OBS, n), random_state=SEED).head(n)
+
+
+def load_labels() -> dict:
+    """Plain-English feature labels, help texts and groups (feature_labels.json)."""
+    return json.loads(LABELS_FILE.read_text(encoding="utf-8"))

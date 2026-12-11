@@ -22,24 +22,24 @@ def split():
 
 @pytest.fixture(scope="session")
 def model():
-    return joblib.load(common.ARTIFACTS_DIR / "best_model.joblib")
+    return joblib.load(common.MODEL_FILE)
 
 
 @pytest.fixture(scope="session")
 def background():
-    return pd.read_csv(common.ARTIFACTS_DIR / "background_sample.csv")
+    return pd.read_csv(common.BACKGROUND_FILE)
 
 
 @pytest.fixture(scope="session")
 def metadata():
-    return json.loads((common.ARTIFACTS_DIR / "metadata.json").read_text(encoding="utf-8"))
+    return json.loads(common.METADATA_FILE.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="session")
 def eval_rows(split):
     """First 10 of the 50 evaluation rows (same rows as evaluate_explanations.py)."""
     _, test = split
-    X, _ = common.split_xy(test.sample(common.N_EVAL_OBS, random_state=common.SEED).head(10))
+    X, _ = common.split_xy(common.evaluation_rows(test, 10))
     return X
 
 

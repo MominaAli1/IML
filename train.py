@@ -3,6 +3,7 @@
 Run:  python train.py                    full run: 4 models, 5-fold CV (slow)
       python train.py --quick            LR + XGBoost, 2 settings each, 3-fold CV
       python train.py --n-iter 5         override the number of settings per model
+      python train.py --quick --force    overwrite artifacts from a full run (refused otherwise)
 
 Steps
 1. Load the fixed train/test split from common.py (only the TRAIN part is used
@@ -65,8 +66,7 @@ import common
 import explainer_utils
 
 # ---------------------------------------------------------------- settings
-BASELINE = "LogisticRegression"        # interpretable baseline (gets scaled inputs)
-QUICK_MODELS = [BASELINE, "XGBoost"]   # models trained in --quick mode
+BASELINE = common.BASELINE  # interpretable baseline (gets scaled inputs)
 # Black-box models, simplest first. Used to break ties within 1 SD of the best CV AUC.
 SIMPLICITY_ORDER = ["XGBoost", "LightGBM", "RandomForest"]
 
@@ -77,18 +77,8 @@ DEFAULT_N_ITER = {BASELINE: 20, "XGBoost": 30, "LightGBM": 20, "RandomForest": 1
 BACKGROUND_SIZE = 1000
 MODEL_PREFIX = "model__"             # pipeline step name used in the search spaces
 
-# D2 gate (PLAN.md)
-SHAP_TOLERANCE = 1e-3                # max |SHAP reconstruction error| allowed
+# D2 gate (PLAN.md): SHAP error below common.SHAP_TOLERANCE and a file below this size
 MAX_FILE_MB = 100                    # GitHub rejects files over 100 MB
-EVAL_ROWS = getattr(common, "N_EVAL_OBS", 50)
-
-MODEL_FILE = common.ARTIFACTS_DIR / "best_model.joblib"
-BACKGROUND_FILE = common.ARTIFACTS_DIR / "background_sample.csv"
-METADATA_FILE = common.ARTIFACTS_DIR / "metadata.json"
-TUNED_DIR = common.ARTIFACTS_DIR / "tuned_models"
-CV_RESULTS_FILE = common.EXPERIMENTS_DIR / "cv_results.csv"
-COMPARISON_FILE = common.EXPERIMENTS_DIR / "model_comparison.csv"
-FINAL_MODEL_FILE = common.EXPERIMENTS_DIR / "final_model.json"
 
 
 # ---------------------------------------------------------------- pipeline
@@ -165,8 +155,8 @@ def candidate_models(quick: bool) -> dict:
 def tune(name: str, estimator, space: dict, X_train: pd.DataFrame, y_train: pd.Series,
          n_iter: int, n_folds: int) -> RandomizedSearchCV:
     """Randomized CV search (ROC-AUC) for one model; returns the fitted search object."""
-    numeric = [c for c in X_train.columns if c not in common.CATEGORICAL_FEATURES]
-    preprocessor = build_preprocessor(numeric, common.CATEGORICAL_FEATURES, scale=(name == BASELINE))
+    preprocessor = build_preprocessor(common.numeric_features(X_train), common.CATEGORICAL_FEATURES,
+                                      scale=(name == BASELINE))
     pipeline = Pipeline([("pre", preprocessor), ("model", estimator)])
     search = RandomizedSearchCV(
         pipeline,
@@ -263,7 +253,7 @@ def add_shap_gate(comparison: pd.DataFrame, searches: dict, background: pd.DataF
 def choose_model(comparison: pd.DataFrame, quick: bool) -> tuple[str, str]:
     """Pick the deployed model among the ADMISSIBLE black-box models; returns (name, reason).
 
-    D2: admissible = SHAP reconstruction error < 1e-3 and file < 100 MB.
+    D2: admissible = SHAP reconstruction error < common.SHAP_TOLERANCE and file < 100 MB.
     Among admissible models, take the best mean CV AUC, but prefer the simpler
     model (SIMPLICITY_ORDER) if it is within 1 SD of the best.
     """
@@ -271,7 +261,7 @@ def choose_model(comparison: pd.DataFrame, quick: bool) -> tuple[str, str]:
         return "XGBoost", "quick mode: XGBoost is the only black-box model trained"
 
     blackbox = comparison[comparison["model"].isin(SIMPLICITY_ORDER)].set_index("model")
-    ok_shap = blackbox["shap_max_abs_error"].astype(float) < SHAP_TOLERANCE  # NaN/inf -> False
+    ok_shap = blackbox["shap_max_abs_error"].astype(float) < common.SHAP_TOLERANCE  # NaN/inf -> False
     ok_size = blackbox["file_size_mb"] < MAX_FILE_MB
     admissible = blackbox[ok_shap & ok_size]
     rejected = [
@@ -300,7 +290,7 @@ def build_metadata(X_train: pd.DataFrame, model_name: str, quick: bool, cv_auc: 
     """Feature names, input ranges, defaults and versions, computed from TRAIN only."""
     categorical = {c: sorted(X_train[c].unique().tolist()) for c in common.CATEGORICAL_FEATURES}
     numeric = {}
-    for col in X_train.columns.drop(common.CATEGORICAL_FEATURES):
+    for col in common.numeric_features(X_train):
         values = X_train[col]
         numeric[col] = {
             "min": float(values.min()),
@@ -336,16 +326,16 @@ def build_metadata(X_train: pd.DataFrame, model_name: str, quick: bool, cv_auc: 
 def save_artifacts(best_pipeline, background: pd.DataFrame, metadata: dict) -> None:
     """Write best_model.joblib, background_sample.csv and metadata.json."""
     common.ARTIFACTS_DIR.mkdir(exist_ok=True)
-    joblib.dump(best_pipeline, MODEL_FILE)
-    background.to_csv(BACKGROUND_FILE, index=False)
-    METADATA_FILE.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    joblib.dump(best_pipeline, common.MODEL_FILE)
+    background.to_csv(common.BACKGROUND_FILE, index=False)
+    common.METADATA_FILE.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
 
 
 def save_tuned_models(searches: dict) -> None:
     """Keep every tuned model (local only) so test_metrics.py can score them without retraining."""
-    TUNED_DIR.mkdir(parents=True, exist_ok=True)
+    common.TUNED_DIR.mkdir(parents=True, exist_ok=True)
     for name, search in searches.items():
-        joblib.dump(search.best_estimator_, TUNED_DIR / f"{name}.joblib")
+        joblib.dump(search.best_estimator_, common.TUNED_DIR / f"{name}.joblib")
 
 
 def json_number(value):
@@ -372,11 +362,24 @@ def parse_args() -> argparse.Namespace:
                         help="LR + XGBoost only, 2 settings each, 3-fold CV (fast)")
     parser.add_argument("--n-iter", type=int, default=None,
                         help="hyperparameter settings tried per model (default: per-model budget; 2 with --quick)")
+    parser.add_argument("--force", action="store_true",
+                        help="let --quick overwrite artifacts from a full run")
     return parser.parse_args()
+
+
+def refuse_to_overwrite_full_run() -> None:
+    """Stop (before any training) if the saved artifacts come from a full run."""
+    if common.METADATA_FILE.exists():
+        saved = json.loads(common.METADATA_FILE.read_text(encoding="utf-8"))
+        if saved.get("trained_with") == "full":
+            raise SystemExit("--quick would overwrite the artifacts and experiment files of a full run "
+                             "(metadata.json says trained_with: full). Use --force if you really want that.")
 
 
 def main() -> None:
     args = parse_args()
+    if args.quick and not args.force:
+        refuse_to_overwrite_full_run()
     train, test = common.get_split()
     X_train, y_train = common.split_xy(train)  # test labels are never used in this file
     X_test, _ = common.split_xy(test)
@@ -391,24 +394,24 @@ def main() -> None:
 
     # Same background sample as the one saved for the app
     background = X_train.sample(BACKGROUND_SIZE, random_state=common.SEED)
-    # Same 50 evaluation rows that tests and evaluate_explanations.py use (inputs only, no labels)
-    X_eval = X_test.sample(EVAL_ROWS, random_state=common.SEED)
+    # The 50 evaluation rows (inputs only, no labels), same as evaluate_explanations.py and the tests
+    X_eval = common.evaluation_rows(X_test)
 
     comparison = pd.DataFrame([comparison_row(name, s) for name, s in searches.items()])
     comparison = add_shap_gate(comparison, searches, background, X_eval)
     chosen, reason = choose_model(comparison, args.quick)
 
     common.EXPERIMENTS_DIR.mkdir(exist_ok=True)
-    pd.concat(cv_tables).to_csv(CV_RESULTS_FILE, index=False)
-    comparison.to_csv(COMPARISON_FILE, index=False)
+    pd.concat(cv_tables).to_csv(common.CV_RESULTS_FILE, index=False)
+    comparison.to_csv(common.COMPARISON_FILE, index=False)
     gate_table = [
         {"model": r.model, "cv_auc_mean": json_number(r.cv_auc_mean), "file_size_mb": json_number(r.file_size_mb),
          "shap_max_abs_error": json_number(r.shap_max_abs_error), "shap_note": r.shap_note}
         for r in comparison.itertuples() if r.model in SIMPLICITY_ORDER
     ]
-    FINAL_MODEL_FILE.write_text(json.dumps({
+    common.FINAL_MODEL_FILE.write_text(json.dumps({
         "model": chosen, "reason": reason, "trained_with": "quick" if args.quick else "full",
-        "gate": {"shap_tolerance": SHAP_TOLERANCE, "max_file_mb": MAX_FILE_MB, "eval_rows": len(X_eval)},
+        "gate": {"shap_tolerance": common.SHAP_TOLERANCE, "max_file_mb": MAX_FILE_MB, "eval_rows": len(X_eval)},
         "black_box_models": gate_table,
     }, indent=2), encoding="utf-8")
 
@@ -418,7 +421,8 @@ def main() -> None:
     save_tuned_models(searches)
 
     print_summary(comparison, chosen, reason,
-                  [MODEL_FILE, BACKGROUND_FILE, METADATA_FILE, CV_RESULTS_FILE, COMPARISON_FILE, FINAL_MODEL_FILE])
+                  [common.MODEL_FILE, common.BACKGROUND_FILE, common.METADATA_FILE,
+                   common.CV_RESULTS_FILE, common.COMPARISON_FILE, common.FINAL_MODEL_FILE])
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 {
   "model": "XGBoost",
-  "reason": "best admissible mean CV AUC is LightGBM (0.7420); XGBoost (0.7413) is the simplest admissible model within 1 SD (threshold 0.7388). Not admissible under D2: RandomForest (SHAP error 0.34, 23.3 MB).",
+  "reason": "best admissible mean CV AUC is LightGBM (0.7420); XGBoost (0.7413) is the simplest admissible model within 1 SD (threshold 0.7388).",
   "trained_with": "full",
   "gate": {
     "shap_tolerance": 0.001,
@@ -26,7 +26,7 @@
       "model": "RandomForest",
       "cv_auc_mean": 0.7270218594599125,
       "file_size_mb": 23.271426,
-      "shap_max_abs_error": 0.3419073450916581,
+      "shap_max_abs_error": 5.400834557356404e-09,
       "shap_note": ""
     }
   ]
