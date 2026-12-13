@@ -3,12 +3,12 @@ toolbarMode = "viewer"
 
 [theme]
 base = "light"
-primaryColor = "#111111"
-backgroundColor = "#ffffff"
-secondaryBackgroundColor = "#f3f3f3"
-textColor = "#111111"
-borderColor = "#c9c9c9"
-showWidgetBorder = true
-baseRadius = "none"
-buttonRadius = "none"
-font = "'Libre Franklin':https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap, 'Franklin Gothic Medium', Arial, sans-serif"
+primaryColor = "#23102e"
+backgroundColor = "#efdfc0"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#23102e"
+borderColor = "#ffffff"
+baseRadius = "large"
+buttonRadius = "full"
+baseFontSize = 17
+font = "Figtree:https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap, 'Trebuchet MS', sans-serif"

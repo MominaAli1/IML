@@ -288,21 +288,21 @@ A user can trust LIME's clear leaders, but should not read meaning into the orde
 
 ### 3.1 Interface design
 
-The app is live at https://iml-news.streamlit.app/. It is meant for someone who knows news, not machine learning, and the first version failed that test: it showed raw column names such as `kw_avg_avg`, and we could not follow it ourselves. The current design comes from fixing that: the article is on the left, the answer is always visible on the right, and the explanations are in four tabs below it, so nobody has to read them to understand the answer.
+The app is called **Hit or Miss** and is live at https://iml-news.streamlit.app/. It is meant for someone who knows news, not machine learning, and the first version failed that test: it showed raw column names such as `kw_avg_avg`, and we could not follow it ourselves. The current design comes from fixing that: the article is on the left, and on the right the prediction is a dart on an archery target with ten rings, one ring for each 10% of probability. The closer the dart is to the middle, the higher the chance, and a dotted ring marks the 50% line. The explanations are in four tabs below it, so nobody has to read them to understand the answer.
 
 > **[SCREENSHOT TO ADD: the inputs section. Save as `report/screenshots/screenshot_inputs.png` and replace this note with `![Figure 14. Input section of the app.](screenshots/screenshot_inputs.png)`]**
 
 | Part of the app | What it does | Why we built it this way |
 |---|---|---|
-| Inputs | 43 fields with plain-English labels and help text. Ten familiar ones are shown first, the other 33 are grouped under "More details" | All 43 are needed by the model, but nobody can fill in 43 technical fields. Every field starts at a typical training value |
-| "Try a real example" | Copies a real training article into the form and predicts it | Gives a realistic, consistent example in one click |
+| Inputs | 43 fields with plain-English labels and help text. Ten familiar ones are shown first, the other 33 are grouped under "33 more details" | All 43 are needed by the model, but nobody can fill in 43 technical fields. Every field starts at a typical training value |
+| "Use a real story" | Copies a real training article into the form and predicts it | Gives a realistic, consistent example in one click |
 | Validation | Checks for missing values, values outside the training range, decimals in count fields and unknown categories. Errors are listed and nothing is predicted | Tree models cannot extrapolate: outside the range they have seen, a prediction looks normal but means nothing. Refusing is more honest |
 | Prediction | The class and both probabilities | 51% and 95% are very different answers, even though both mean "popular" |
-| LIME and SHAP | One tab each, with a bar chart, all diagnostics and a short explanation. Blue raises the chance, red lowers it | The same design makes the two methods easy to compare, and blue and red can be told apart by colour-blind users |
+| LIME and SHAP | One tab each, with a bar chart, all diagnostics and a short explanation. Blue helps the chance, red hurts it | The same design makes the two methods easy to compare, and blue and red can be told apart by colour-blind users |
 | Agreement | Both top-3 lists, top-3 agreement and directional agreement | Tells the user how far to trust the explanation |
-| Plain-language summary | The result in words, the main factors with the article's own values, and the limitations | It uses SHAP's factors, because SHAP adds up to the model's output and LIME is only approximate. The app says so |
+| Plain-language summary | The result in words, one line on the strongest reason for and against, the main factors with the article's own values, and the limitations | It uses SHAP's factors, because SHAP adds up to the model's output and LIME is only approximate. The app says so |
 
-Results stay on screen when an input changes, with a message asking the user to press Predict again. Otherwise old results could be mistaken for the new article's.
+Results stay on screen when an input changes, with a message asking the user to throw again. Otherwise old results could be mistaken for the new article's.
 
 > **[SCREENSHOT TO ADD: prediction with the LIME and SHAP sections. Save as `report/screenshots/screenshot_results.png` and replace this note with `![Figure 15. Prediction and explanations.](screenshots/screenshot_results.png)`]**
 
