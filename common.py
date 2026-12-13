@@ -24,6 +24,8 @@ LABELS_FILE = ROOT / "feature_labels.json"
 MODEL_FILE = ARTIFACTS_DIR / "best_model.joblib"
 BACKGROUND_FILE = ARTIFACTS_DIR / "background_sample.csv"
 METADATA_FILE = ARTIFACTS_DIR / "metadata.json"
+SHAP_EXPLAINER_FILE = ARTIFACTS_DIR / "shap_explainer.joblib"  # the fitted SHAP TreeExplainer
+LIME_SETUP_FILE = ARTIFACTS_DIR / "lime_setup.joblib"          # LIME's saved state (explainer_utils.LimeSetup)
 TUNED_DIR = ARTIFACTS_DIR / "tuned_models"  # git-ignored: every tuned model, for test_metrics.py
 CV_RESULTS_FILE = EXPERIMENTS_DIR / "cv_results.csv"
 COMPARISON_FILE = EXPERIMENTS_DIR / "model_comparison.csv"
@@ -33,7 +35,8 @@ FINAL_MODEL_FILE = EXPERIMENTS_DIR / "final_model.json"
 SEED = 42
 TEST_SIZE = 0.20
 POPULAR_THRESHOLD = 1400  # shares >= 1400 -> popular (threshold used by the dataset authors)
-N_EVAL_OBS = 50           # brief says 30 in Sec. 3 and 50 in Sec. 5; 50 covers both
+N_EVAL_OBS = 30           # random test rows used to evaluate the explanations (the brief asks for 30)
+SHAP_GATE_OBS = 50        # rows for train.py's SHAP admissibility gate (its recorded results were computed on 50)
 N_LIME_SEEDS = 5
 N_CLEAN_ROWS = 38_462     # rows left after clean()
 TARGET = "popular"
@@ -140,9 +143,10 @@ def evaluation_rows(df: pd.DataFrame, n: int = N_EVAL_OBS) -> pd.DataFrame:
     """The rows used to evaluate the explanations: a fixed random sample of `df` (the test rows).
 
     train.py, evaluate_explanations.py and the tests all call this, so they use
-    the same rows. The first 30 rows are a prefix of the 50.
+    the same rows. The sample always has at least SHAP_GATE_OBS rows and is then
+    cut to `n`, so the 30 evaluation rows are the first 30 of the 50 gate rows.
     """
-    return df.sample(max(N_EVAL_OBS, n), random_state=SEED).head(n)
+    return df.sample(max(SHAP_GATE_OBS, n), random_state=SEED).head(n)
 
 
 def load_labels() -> dict:

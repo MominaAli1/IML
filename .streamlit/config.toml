@@ -1,0 +1,14 @@
+[client]
+toolbarMode = "viewer"
+
+[theme]
+base = "light"
+primaryColor = "#23102e"
+backgroundColor = "#efdfc0"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#23102e"
+borderColor = "#ffffff"
+baseRadius = "large"
+buttonRadius = "full"
+baseFontSize = 17
+font = "Figtree:https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap, 'Trebuchet MS', sans-serif"

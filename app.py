@@ -1,29 +1,27 @@
-"""Streamlit app: predict an article's popularity and explain the prediction.
+"""Hit or Miss, a Streamlit app: predict an article's popularity and explain the prediction.
 
 Run locally:  streamlit run app.py
 
 The app only LOADS saved artifacts (artifacts/); it never retrains.
-The model, background sample, metadata, SHAP explainer and the plain-English
-feature labels (feature_labels.json) are cached once per server start. The
-LIME explainer is built on every request with a fixed seed (PLAN.md D7): it is
-cheap, and a shared one would share random state.
+The model, background sample, metadata, the saved SHAP explainer and LIME setup
+(artifacts/*.joblib) and the plain-English feature labels (feature_labels.json)
+are loaded once per server start. The seeded LIME explainer is created from the
+saved setup on every request (PLAN.md D7): a shared one would share random state.
 
-Page sections
-0. Intro      what the app does and how to use it (+ "About this app" sidebar)
-1. Input      one article (with "load a random sample article"),
-              validated against the training ranges in artifacts/metadata.json
-2. Prediction predicted class + class probabilities
-3. LIME       chart, local fidelity R^2, black-box vs surrogate prediction
-4. SHAP       chart, baseline, reconstructed output, absolute error, scale
-5. Agreement  top-3 feature agreement + directional agreement
-6. Summary    plain-language explanation and its limitations
+Page layout (the look is in ui.py and .streamlit/config.toml)
+- Left:  one story. Ten familiar features first, the other 33 in "33 more
+         details". Validated against the training ranges in artifacts/metadata.json.
+- Right: the target (class + both probabilities), then four tabs:
+         In short (summary + limitations), SHAP, LIME, Agreement.
 
 Results are stored in st.session_state["results"] after Predict, so they stay
-visible when the page reruns (e.g. after an input changes).
+visible when the page reruns (e.g. after an input changes). The first visit
+shows the result for a typical article (training medians).
 """
 
 import json
 import numbers
+from html import escape
 
 import joblib
 import numpy as np
@@ -32,32 +30,36 @@ import streamlit as st
 
 import common
 import explainer_utils
+import ui
 
-# Easy-to-understand features shown up front; the rest go in one expander per group.
-KEY_FEATURES = [
-    "n_tokens_title", "n_tokens_content", "num_hrefs", "num_imgs", "num_videos",
-    "num_keywords", "weekday", "channel", "global_sentiment_polarity",
-    "title_sentiment_polarity",
-]
-# One-line explanation shown at the top of each group's expander.
+# Easy-to-understand features shown up front; the rest go in one tab per group.
+CHOICES = ["channel", "weekday"]  # shown as buttons
+SLIDERS = {"title_sentiment_polarity": "Headline tone", "global_sentiment_polarity": "Story tone"}
+COUNTS = {"n_tokens_title": "Title words", "n_tokens_content": "Story words", "num_keywords": "Keywords",
+          "num_imgs": "Images", "num_videos": "Videos", "num_hrefs": "Links"}
+KEY_FEATURES = CHOICES + list(SLIDERS) + list(COUNTS)
+SHORT_NAMES = {"other": "Other", "monday": "Mon", "tuesday": "Tue", "wednesday": "Wed", "thursday": "Thu",
+               "friday": "Fri", "saturday": "Sat", "sunday": "Sun"}
+CHART_ROWS = 8
+# One-line explanation shown at the top of each group's tab.
 GROUP_INFO = {
-    "Basics": "Length and wording of the article.",
-    "Publishing": "When and where on the site the article appeared.",
-    "Links & media": "Links, pictures and videos, and how popular the linked Mashable articles were.",
-    "Keywords": "How many shares earlier articles with the same keyword tags got (-1 means no data).",
-    "Topics": "How closely the article matches five unnamed themes found automatically in the text.",
-    "Tone & sentiment": "How positive, negative or opinionated the article and its headline are.",
+    "Basics": "How the story is written.",
+    "Publishing": "When and where it appeared.",
+    "Links & media": "How well the Mashable stories it links to did.",
+    "Keywords": "How well earlier stories with the same keywords did. -1 means no data.",
+    "Topics": "How closely it matches five themes found automatically.",
+    "Tone & sentiment": "How positive, negative or opinionated it is.",
 }
 
 
 @st.cache_resource
 def load_artifacts():
-    """Load the model, background sample, metadata and SHAP explainer once."""
+    """Load the model, background sample, metadata and both saved explainers once."""
     model = joblib.load(common.MODEL_FILE)
     background = pd.read_csv(common.BACKGROUND_FILE)
     metadata = json.loads(common.METADATA_FILE.read_text(encoding="utf-8"))
-    shap_explainer = explainer_utils.build_shap_explainer(model, background)
-    return model, background, metadata, shap_explainer
+    shap_explainer, lime_setup = explainer_utils.load_explainers(model, background, metadata)
+    return model, background, metadata, shap_explainer, lime_setup
 
 
 @st.cache_resource
@@ -72,47 +74,38 @@ def label(feature: str) -> str:
     return load_labels()["features"][feature]["label"]
 
 
-def likelihood_words(probability: float) -> str:
-    """Probability of 'popular' in words, using simple thresholds."""
-    if probability >= 0.7:
-        return "very likely popular"
+def verdict(probability: float) -> str:
+    """The throw in a word or two."""
+    if abs(probability - 0.5) < 0.05:
+        return "Just in!" if probability >= 0.5 else "So close"
     if probability >= 0.5:
-        return "leaning popular"
-    if probability >= 0.3:
-        return "leaning not popular"
-    return "very unlikely to be popular"
+        return "Bullseye!" if probability >= 0.8 else "Hit!"
+    return "Way off" if probability < 0.2 else "Miss"
 
 
-# ---------------------------------------------------------------- intro
-def render_intro(metadata: dict) -> None:
-    """Short explanation of what the app does and how to use it."""
-    st.title("Will this news article be popular?")
-    st.markdown(
-        "Describe a news article from the website Mashable, and a machine-learning model predicts "
-        f"whether it will get **at least {metadata['threshold_shares']:,} social-media shares** "
-        "(we call that *popular*). Two explanation methods, **LIME** and **SHAP**, then show which "
-        "properties of the article pushed the prediction up or down.\n\n"
-        "**How to use it**\n"
-        "1. Load a random sample article, or edit the inputs below.\n"
-        "2. Press **Predict**.\n"
-        "3. Read the results from top to bottom; the plain-language summary is at the end."
-    )
+def value_text(feature: str, value) -> str:
+    """An input value as shown to people, e.g. 'tech' -> 'Tech', 3120.4 -> '3,120'."""
+    return explainer_utils.format_value(load_labels(), feature, value)
 
 
-def render_sidebar(metadata: dict) -> None:
-    """'About this app' box: model, its accuracy, the data and the threshold."""
+# ---------------------------------------------------------------- top of the page
+def render_header(metadata: dict) -> None:
+    """Title and one line on what the app does."""
+    ui.show(ui.title())
+    ui.show(f'<p class="tagline">Will your news story get {metadata["threshold_shares"]:,} shares?</p>')
+
+
+def render_about(metadata: dict) -> None:
+    """Small print about the model and the data, behind a button."""
     auc = metadata["cv_auc"].get(metadata["model_name"])
-    with st.sidebar:
-        st.header("About this app")
+    with st.popover("About the model"):
         st.markdown(
-            f"- **Model:** {metadata['model_name']} (training mode: {metadata['trained_with']})\n"
-            f"- **Accuracy:** cross-validated AUC "
-            f"{f'{auc:.2f}' if auc is not None else 'not recorded'} "
-            "(0.5 = guessing, 1.0 = perfect)\n"
-            f"- **Data:** UCI Online News Popularity, {common.N_CLEAN_ROWS:,} Mashable articles, "
-            f"{len(metadata['features'])} features\n"
-            f"- **Popular** means at least {metadata['threshold_shares']:,} shares\n"
-            "- The app never retrains: it only loads the saved model files."
+            f"**{metadata['model_name']}** (training mode: {metadata['trained_with']}), trained on Mashable stories "
+            f"from the UCI Online News Popularity data: {common.N_CLEAN_ROWS:,} stories, "
+            f"{len(metadata['features'])} features.\n\n"
+            f"Cross-validated AUC: **{f'{auc:.2f}' if auc is not None else 'not recorded'}** "
+            "(0.5 is guessing, 1.0 is perfect).\n\n"
+            "The app only loads saved files. It never retrains."
         )
 
 
@@ -132,53 +125,67 @@ def init_state(metadata: dict) -> None:
 
 
 def load_random_sample() -> None:
-    """Button callback: copy a random background (training) row into the inputs."""
-    _, background, metadata, _ = load_artifacts()
+    """Button callback: copy a random training article into the inputs and ask for a prediction."""
+    _, background, metadata, _, _ = load_artifacts()
     row = background.sample(1).iloc[0]
     for feature in metadata["features"]:
         st.session_state[feature] = widget_value(feature, row[feature], metadata)
+    st.session_state["predict_now"] = True
 
 
-def render_widget(feature: str, metadata: dict) -> None:
-    """One input widget with a readable label; its key is exactly the feature name."""
+def render_widget(feature: str, metadata: dict, name: str | None = None) -> None:
+    """One input widget; its key is exactly the feature name."""
+    name = name or label(feature)
     help_text = load_labels()["features"][feature]["help"]
     if feature in metadata["categorical"]:
         # Options stay the raw codes (the model needs them); only their display is readable.
-        st.selectbox(label(feature), metadata["categorical"][feature], key=feature, help=help_text,
-                     format_func=lambda code: explainer_utils.format_value(load_labels(), feature, code))
+        order = [code for code in load_labels()["_categories"][feature] if code in metadata["categorical"][feature]]
+        st.pills(name, order, key=feature, help=help_text, required=True, wrap=True,
+                 format_func=lambda code: SHORT_NAMES.get(code) or value_text(feature, code))
         return
     stats = metadata["numeric"][feature]
-    help_text += (f" Training range: {explainer_utils.format_number(stats['min'])} "
+    if feature in SLIDERS:
+        st.slider(name, stats["min"], stats["max"], step=0.01, format="%.2f", key=feature, help=help_text)
+        return
+    help_text += (f" From {explainer_utils.format_number(stats['min'])} "
                   f"to {explainer_utils.format_number(stats['max'])}.")
     # No min_value/max_value on purpose: out-of-range values must reach validate().
     if stats["integer"]:
-        st.number_input(label(feature), step=1, format="%d", key=feature, help=help_text)
+        st.number_input(name, step=1, format="%d", key=feature, help=help_text)
     else:
-        st.number_input(label(feature), format="%.4f", key=feature, help=help_text)
+        st.number_input(name, format="%.4f", key=feature, help=help_text)
 
 
-def render_inputs(metadata: dict) -> None:
-    """Key features up front, the other features in one expander per group."""
-    st.header("1. Describe the article")
-    st.caption("All inputs start with typical values from the training data. "
-               "Hover over the ? next to an input to see what it means and its allowed range.")
-    st.button("Load a random sample article", key="load_sample", on_click=load_random_sample)
-    columns = st.columns(2)
-    for i, feature in enumerate(KEY_FEATURES):
-        with columns[i % 2]:
-            render_widget(feature, metadata)
+def render_inputs(metadata: dict) -> bool:
+    """The story form; returns True when a prediction is asked for."""
+    for feature in CHOICES:
+        render_widget(feature, metadata)
+    for column, (feature, name) in zip(st.columns(2, gap="medium"), SLIDERS.items()):
+        with column:
+            render_widget(feature, metadata, name)
+    counts = list(COUNTS.items())
+    for row in (counts[:3], counts[3:]):
+        for column, (feature, name) in zip(st.columns(3), row):
+            with column:
+                render_widget(feature, metadata, name)
 
-    st.markdown("**More details** (optional)")
     labels = load_labels()
-    for group in labels["_groups"]:
-        features = [f for f in metadata["features"]
-                    if labels["features"][f]["group"] == group and f not in KEY_FEATURES]
-        if not features:
-            continue
-        with st.expander(group):
-            st.caption(GROUP_INFO[group])
-            for feature in features:
-                render_widget(feature, metadata)
+    groups = {}
+    for feature in metadata["features"]:
+        if feature not in KEY_FEATURES:
+            groups.setdefault(labels["features"][feature]["group"], []).append(feature)
+    with st.expander(f"{sum(map(len, groups.values()))} more details, already filled in"):
+        for tab, (group, features) in zip(st.tabs(list(groups)), groups.items()):
+            with tab:
+                st.caption(GROUP_INFO[group])
+                for feature in features:
+                    render_widget(feature, metadata)
+
+    with st.container(key="actions"):  # stays in view while scrolling (ui.py)
+        throw, example = st.columns(2)
+    clicked = throw.button("Throw!", key="predict", type="primary", width="stretch")
+    example.button("Use a real story", key="load_sample", on_click=load_random_sample, width="stretch")
+    return clicked or st.session_state.pop("predict_now", False)
 
 
 def validate(inputs: dict, metadata: dict) -> list[str]:
@@ -198,8 +205,8 @@ def validate(inputs: dict, metadata: dict) -> list[str]:
         else:
             stats = metadata["numeric"][feature]
             if not stats["min"] <= value <= stats["max"]:
-                errors.append(f"{name}: {value:g} is outside the training range "
-                              f"[{stats['min']:g}, {stats['max']:g}].")
+                errors.append(f"{name}: {value:g} is outside the range the model knows "
+                              f"({stats['min']:g} to {stats['max']:g}).")
             elif stats["integer"] and not float(value).is_integer():
                 errors.append(f"{name}: {value:g} must be a whole number.")
     return errors
@@ -219,187 +226,180 @@ def current_inputs(metadata: dict) -> dict:
 # ---------------------------------------------------------------- prediction
 def predict_and_explain(inputs: dict) -> dict:
     """Run the model, LIME and SHAP on one valid article and return all results."""
-    model, background, metadata, shap_explainer = load_artifacts()
+    model, background, metadata, shap_explainer, lime_setup = load_artifacts()
     x = to_frame(inputs, background)
-    lime_explainer = explainer_utils.build_lime_explainer(
-        background, metadata["features"], common.CATEGORICAL_FEATURES, metadata["categorical"])
-    lime = explainer_utils.explain_lime(lime_explainer, model, x, seed=common.SEED)
+    lime = explainer_utils.explain_lime(lime_setup, model, x, seed=common.SEED)
     shap_result = explainer_utils.explain_shap(shap_explainer, model, x)
-    # The charts are drawn once here and stored with the results, so a rerun only redisplays them.
-    names = {f: label(f) for f in metadata["features"]}
     return {
         "inputs": dict(inputs),
         "probability": float(explainer_utils.predict_popular(model, x)[0]),
         "lime": lime,
         "shap": shap_result,
-        "lime_chart": explainer_utils.bar_chart(lime["weights"], names, "LIME: top 10 properties"),
-        "shap_chart": explainer_utils.bar_chart(shap_result["values"], names, "SHAP: top 10 properties"),
     }
 
 
-def on_predict(metadata: dict) -> None:
-    """Validate the inputs; show all errors, or compute and store new results."""
+def update_results(metadata: dict) -> None:
+    """Compute and store new results, or remove the old ones if the inputs are invalid."""
     inputs = current_inputs(metadata)
-    errors = validate(inputs, metadata)
-    if errors:
-        st.session_state.pop("results", None)  # never show results for other inputs
-        for error in errors:
-            st.error(error)
+    if validate(inputs, metadata):
+        st.session_state["results"] = None  # never show results for other inputs
         return
-    with st.spinner("Predicting and explaining..."):
+    with st.spinner("Taking aim..."):
         st.session_state["results"] = predict_and_explain(inputs)
 
 
 # ---------------------------------------------------------------- output
-def render_prediction(probability: float, metadata: dict) -> None:
-    """Predicted class plus both class probabilities."""
-    st.header("2. Prediction")
-    predicted = "Popular" if probability >= 0.5 else "Not popular"
-    if probability >= 0.5:
-        st.success(f"Prediction: **{predicted}**")
-    else:
-        st.warning(f"Prediction: **{predicted}**")
-    c1, c2 = st.columns(2)
-    c1.metric("P(popular)", f"{probability:.1%}")
-    c2.metric("P(not popular)", f"{1 - probability:.1%}")
-    st.caption("How to read this: P(popular) is the model's estimated chance that the article gets "
-               f"at least {metadata['threshold_shares']:,} shares. At 50% or more the model predicts 'Popular'.")
+def render_errors(metadata: dict) -> None:
+    """Shown instead of an answer: what to correct, or that the inputs are fine again."""
+    errors = validate(current_inputs(metadata), metadata)
+    if not errors:
+        st.info("All good now. Throw!")
+        return
+    st.subheader("No throw yet. Fix this first:")
+    for error in errors:
+        st.error(error)
 
 
-def render_lime(lime: dict, chart) -> None:
-    """LIME chart and its diagnostics."""
-    st.header("3. LIME explanation")
-    st.caption("How to read this: LIME builds a simple straight-line approximation of the model "
-               "around this one article. Each bar is a property's effect on the probability of "
-               "'popular': green pushes it up, red pushes it down.")
-    st.pyplot(chart)
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Fidelity R² (weighted)", f"{lime['fidelity_r2']:.3f}")
-    c2.metric("Black-box probability", f"{lime['model_pred']:.4f}")
-    c3.metric("Surrogate prediction", f"{lime['surrogate_pred']:.4f}")
-    st.caption("R² shows how well the simple approximation fits the real model near this article "
-               "(1 = perfect). Low values are common for this data and mean: treat LIME with caution. "
-               "'Surrogate prediction' is the approximation's own prediction; 'Black-box probability' "
-               "is the real model's.")
+def chart_rows(effects: dict, inputs: dict) -> list[tuple[str, str, float]]:
+    """(label, value, effect) of the strongest features, strongest first."""
+    return [(label(f), value_text(f, inputs[f]), effects[f])
+            for f in explainer_utils.top_k(effects, CHART_ROWS)]
 
 
-def render_shap(shap_result: dict, chart) -> None:
+def render_summary(results: dict, metadata: dict) -> None:
+    """The main reasons in everyday words, and the limits of the explanations."""
+    inputs, shap_values = results["inputs"], results["shap"]["values"]
+    ranked = explainer_utils.top_k(shap_values, len(shap_values))
+    strongest = {sign: [(label(f), value_text(f, inputs[f])) for f in ranked if shap_values[f] * sign > 0][:3]
+                 for sign in (1, -1)}
+    overlap = round(explainer_utils.top_k_agreement(results["lime"]["weights"], shap_values) * 3)
+    auc = metadata["cv_auc"].get(metadata["model_name"])
+    ui.show(f'<p class="say">{summary_sentence(results["probability"])}</p>')
+    ui.show(f'<p class="say">{escape(reason_sentence(results))}</p>')
+    ui.show(ui.sides(strongest[1], strongest[-1]))
+    ui.show(
+        '<div class="trust"><h4>Limitations</h4><ul>'
+        f'<li>The model is often wrong{f" (AUC {auc:.2f} out of 1)" if auc is not None else ""}.</li>'
+        "<li>These are patterns, not causes. Changing one will not guarantee more shares.</li>"
+        f"<li>{agreement_sentence(overlap)}</li>"
+        "<li>Both methods simplify what the model does. These reasons come from SHAP, the more exact one.</li></ul></div>"
+    )
+
+
+def summary_sentence(probability: float) -> str:
+    """One sentence on how sure the model is."""
+    if abs(probability - 0.5) < 0.05:
+        return "Too close to call. This story could go either way."
+    side = "will be popular" if probability >= 0.5 else "will not be popular"
+    return f"The model {'is fairly sure' if abs(probability - 0.5) >= 0.25 else 'leans towards thinking'} this story {side}."
+
+
+def reason_sentence(results: dict) -> str:
+    """Why the story leans that way: its strongest SHAP factor for and against, in points."""
+    inputs, shap_values = results["inputs"], results["shap"]["values"]
+    parts = {}
+    for sign, opening, effect in ((1, "in its favour", "adds"), (-1, "against it", "takes away")):
+        feature = max(shap_values, key=lambda f: shap_values[f] * sign)
+        size = shap_values[feature] * sign
+        if size > 0:
+            parts[sign] = (f"The biggest thing {opening} is \u201c{label(feature)}\u201d "
+                           f"({value_text(feature, inputs[feature])}), which {effect} {size * 100:.1f} points.")
+    order = (1, -1) if results["probability"] >= 0.5 else (-1, 1)  # reason for the prediction first
+    return " ".join(parts[sign] for sign in order if sign in parts)
+
+
+def render_shap(results: dict) -> None:
     """SHAP chart and its diagnostics, including the output scale."""
-    st.header("4. SHAP explanation")
-    st.caption("How to read this: SHAP starts from the baseline (the model's average prediction) "
-               "and splits the difference to this article's prediction fairly among its properties. "
-               "The bars add up exactly from the baseline to this prediction: green pushes it up, "
-               "red pushes it down.")
-    st.pyplot(chart)
-    c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Baseline (expected value)", f"{shap_result['base_value']:.4f}")
-    c2.metric("Reconstructed output", f"{shap_result['reconstructed']:.4f}")
-    c3.metric("Model output", f"{shap_result['model_output']:.4f}")
-    c4.metric("|Error|", f"{shap_result['abs_error']:.2e}")
-    st.caption("Scale: probability of 'popular'")
-    st.caption("Reconstructed output = baseline + all bars. An |error| close to 0 shows the numbers "
-               "add up to the real model output.")
+    shap_result = results["shap"]
+    rows = chart_rows(shap_result["values"], results["inputs"])
+    rest = sum(shap_result["values"].values()) - sum(effect for _, _, effect in rows)
+    ui.show(f'<p class="say">An average story gets {shap_result["base_value"]:.1%}. '
+            f'These steps lead to this story\'s {shap_result["model_output"]:.1%}.</p>')
+    ui.show(ui.bars(rows, rest))
+    ui.show(ui.tiles([
+        ("Baseline (expected value)", f"{shap_result['base_value']:.4f}", "Average prediction"),
+        ("Reconstructed output", f"{shap_result['reconstructed']:.4f}", "Baseline plus all steps"),
+        ("Model output", f"{shap_result['model_output']:.4f}", "The real prediction"),
+        ("Absolute error", f"{shap_result['abs_error']:.0e}", "Gap between the last two"),
+    ]))
+    ui.show('<p class="small">Scale: probability of &quot;popular&quot;. One point is 1%.</p>')
 
 
-def numbered(features: list[str]) -> str:
-    """Markdown numbered list of readable feature labels."""
-    return "".join(f"\n1. {label(f)}" for f in features)
+def render_lime(results: dict) -> None:
+    """LIME chart and its diagnostics."""
+    lime = results["lime"]
+    ui.show('<p class="say">LIME tries thousands of similar stories and draws a simple rule from the answers.</p>')
+    ui.show(ui.bars(chart_rows(lime["weights"], results["inputs"])))
+    ui.show(ui.tiles([
+        ("Fidelity R² (weighted)", f"{lime['fidelity_r2']:.3f}", "How well the rule fits. 1 is perfect; low is normal here"),
+        ("Black-box prediction", f"{lime['model_pred']:.4f}", "The real prediction"),
+        ("Surrogate prediction", f"{lime['surrogate_pred']:.4f}", "The simple rule's prediction"),
+    ]))
+    ui.show('<p class="small">Scale: probability of &quot;popular&quot;. One point is 1%.</p>')
 
 
-def render_agreement(lime_weights: dict, shap_values: dict) -> None:
+def render_agreement(results: dict) -> None:
     """Top-3 lists side by side, top-3 agreement and directional agreement."""
-    st.header("5. Do LIME and SHAP agree?")
-    c1, c2 = st.columns(2)
-    c1.markdown("**LIME top 3**\n" + numbered(explainer_utils.top_k(lime_weights)))
-    c2.markdown("**SHAP top 3**\n" + numbered(explainer_utils.top_k(shap_values)))
+    lime_weights, shap_values = results["lime"]["weights"], results["shap"]["values"]
     overlap = round(explainer_utils.top_k_agreement(lime_weights, shap_values) * 3)
     direction = explainer_utils.directional_agreement(lime_weights, shap_values)
-    c1, c2 = st.columns(2)
-    c1.metric("Top-3 agreement", f"{overlap}/3")
-    c2.metric("Directional agreement",
-              f"{direction:.0%}" if direction is not None else "not defined: no shared features")
-    st.caption(
-        "LIME and SHAP work differently (a local straight-line fit vs. fair sharing of the "
-        "prediction across features), so partial agreement is normal. Directional agreement "
-        "only checks the features both methods picked, so it is a weak test on its own."
-    )
+    ui.show('<p class="say">The top three reasons from each method. Yellow means both picked it.</p>')
+    ui.show(ui.podium([label(f) for f in explainer_utils.top_k(shap_values)],
+                      [label(f) for f in explainer_utils.top_k(lime_weights)]))
+    ui.show(ui.tiles([
+        ("Top-3 agreement", f"{overlap}/3", "Reasons both methods picked"),
+        ("Directional agreement", f"{direction:.0%}" if direction is not None else "None shared",
+         "Shared reasons pushing the same way. An easy test to pass" if direction is not None else "Nothing to compare"),
+    ]))
 
 
 def agreement_sentence(overlap: int) -> str:
     """One sentence on how far LIME and SHAP agree, and what that means."""
     if overlap == 3:
-        return "LIME and SHAP agree on all 3 most important properties, so this explanation is fairly consistent."
+        return "Two methods, SHAP and LIME, found the same top three reasons. That is a good sign."
     if overlap > 0:
-        return (f"LIME and SHAP share {overlap} of their 3 most important properties: they partly "
-                "agree, so treat the details of the explanation with some caution.")
-    return ("LIME and SHAP share none of their 3 most important properties: the explanation is "
-            "uncertain, so do not rely on any single property's effect.")
-
-
-def factor_list(features: list[str], inputs: dict) -> str:
-    """Readable 'label = value' list of an article's factors."""
-    if not features:
-        return "none"
-    return "; ".join(f"**{label(f)}** = {explainer_utils.format_value(load_labels(), f, inputs[f])}"
-                     for f in features)
-
-
-def render_summary(results: dict, metadata: dict) -> None:
-    """Template plain-language summary plus a fixed limitations box."""
-    st.header("6. In plain language")
-    probability, inputs = results["probability"], results["inputs"]
-    shap_values, lime_weights = results["shap"]["values"], results["lime"]["weights"]
-    ranked = explainer_utils.top_k(shap_values, len(shap_values))
-    up = [f for f in ranked if shap_values[f] > 0][:3]
-    down = [f for f in ranked if shap_values[f] < 0][:3]
-    overlap = round(explainer_utils.top_k_agreement(lime_weights, shap_values) * 3)
-    st.markdown(
-        f"The model thinks this article is **{likelihood_words(probability)}** "
-        f"({probability:.0%} chance of getting at least {metadata['threshold_shares']:,} shares).\n\n"
-        f"- **Raising** the chance the most: {factor_list(up, inputs)}.\n"
-        f"- **Lowering** the chance the most: {factor_list(down, inputs)}.\n\n"
-        f"(These factors come from SHAP.) {agreement_sentence(overlap)}"
-    )
-    auc = metadata["cv_auc"].get(metadata["model_name"])
-    auc_text = f"about {auc:.2f} AUC in cross-validation" if auc is not None else "far from perfect"
-    st.warning(
-        "**Limitations**\n"
-        "- These explanations are approximations of what the model does.\n"
-        "- LIME fits a simple local linear model; a low R² means its explanation is less trustworthy.\n"
-        "- SHAP values depend on the background sample of training articles used as the baseline.\n"
-        "- Correlation is not causation: changing a feature will not necessarily change the popularity.\n"
-        f"- The model has {auc_text}, so it is often wrong."
-    )
+        return f"Two methods, SHAP and LIME, share only {overlap} of their top three reasons, so stay a little sceptical."
+    return "Two methods, SHAP and LIME, share none of their top three reasons, so do not rely on any single one."
 
 
 def render_results(results: dict, metadata: dict) -> None:
-    """All result sections for one stored prediction."""
-    render_prediction(results["probability"], metadata)
-    render_lime(results["lime"], results["lime_chart"])
-    render_shap(results["shap"], results["shap_chart"])
-    render_agreement(results["lime"]["weights"], results["shap"]["values"])
-    render_summary(results, metadata)
+    """The target, then one tab per kind of explanation."""
+    if results["inputs"] != current_inputs(metadata):
+        st.info("You changed the story. Throw again!")
+    probability = results["probability"]
+    ui.show(ui.throw(probability, verdict(probability), "popular" if probability >= 0.5 else "not popular",
+                     metadata["threshold_shares"]))
+    with st.container(key="why"):
+        short, shap_tab, lime_tab, agreement = st.tabs(["In short", "SHAP", "LIME", "Agreement"])
+        with short:
+            render_summary(results, metadata)
+        with shap_tab:
+            render_shap(results)
+        with lime_tab:
+            render_lime(results)
+        with agreement:
+            render_agreement(results)
 
 
 # ---------------------------------------------------------------- page
 def main() -> None:
-    st.set_page_config(page_title="News Popularity Explainer", layout="wide")
-    _, _, metadata, _ = load_artifacts()
-    render_sidebar(metadata)
-    render_intro(metadata)
-
+    st.set_page_config(page_title="Hit or Miss", page_icon="🎯", layout="wide")
+    ui.show(ui.STYLES)
+    _, _, metadata, _, _ = load_artifacts()
     init_state(metadata)
-    render_inputs(metadata)
-    if st.button("Predict", key="predict", type="primary"):
-        on_predict(metadata)
 
-    results = st.session_state.get("results")
-    if results is None:
-        return
-    if results["inputs"] != current_inputs(metadata):
-        st.info("The inputs have changed since the last prediction. "
-                "Press **Predict** again to update the results below.")
-    render_results(results, metadata)
+    story, result = st.columns([5, 7], gap="large")
+    with story:
+        render_header(metadata)
+        asked = render_inputs(metadata)
+        render_about(metadata)
+    with result:
+        if asked or "results" not in st.session_state:
+            update_results(metadata)
+        if st.session_state["results"] is None:
+            render_errors(metadata)
+        else:
+            render_results(st.session_state["results"], metadata)
 
 
 if __name__ == "__main__":

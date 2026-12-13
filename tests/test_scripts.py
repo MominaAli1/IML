@@ -55,8 +55,8 @@ def test_pick_case_studies_follows_the_rules():
     assert cases[3]["row_id"] == 50   # agreement 0, lowest R2 among those (row 30 has 0.25)
 
 
-def test_summarize_first_30_vs_all_and_integer_counts():
-    n = 40
+def test_summarize_has_one_column_and_integer_counts():
+    n = 30
     rows = pd.DataFrame({
         "lime_r2": np.arange(n) / n,
         "shap_abs_error": np.full(n, 1e-8),
@@ -64,12 +64,11 @@ def test_summarize_first_30_vs_all_and_integer_counts():
         "directional_agreement": [1.0 if i % 4 else np.nan for i in range(n)],  # undefined for every 4th row
     })
     summary = ee.summarize(rows, n).set_index(["metric", "statistic"])
-    assert list(summary.columns) == ["first_30", "all_40"]
-    assert summary.loc[("lime_r2", "mean"), "all_40"] == pytest.approx(rows["lime_r2"].mean())
-    assert summary.loc[("lime_r2", "mean"), "first_30"] == pytest.approx(rows["lime_r2"].head(30).mean())
-    assert summary.loc[("directional_agreement", "n_defined"), "first_30"] == 22
-    assert summary.loc[("directional_agreement", "n_defined"), "all_40"] == 30
-    assert isinstance(summary.loc[("lime_r2", "n_defined"), "all_40"], int)
+    assert list(summary.columns) == ["rows_30"]
+    assert summary.loc[("lime_r2", "mean"), "rows_30"] == pytest.approx(rows["lime_r2"].mean())
+    assert summary.loc[("lime_r2", "median"), "rows_30"] == pytest.approx(rows["lime_r2"].median())
+    assert summary.loc[("directional_agreement", "n_defined"), "rows_30"] == 22
+    assert isinstance(summary.loc[("lime_r2", "n_defined"), "rows_30"], int)
 
 
 def test_bootstrap_of_identical_predictions_has_zero_gap():

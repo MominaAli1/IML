@@ -13,8 +13,10 @@ Rules that keep the two methods comparable (PLAN.md D4-D6):
   integer codes that a wrapper turns back into strings for the pipeline.
 """
 
+import logging
 from dataclasses import dataclass
 
+import joblib
 import numpy as np
 import pandas as pd
 import shap
@@ -27,6 +29,8 @@ OUTPUT_SCALE = "probability of class 'popular'"
 
 SHAP_BACKGROUND_ROWS = 100  # shap silently subsamples to 100 above this (D5)
 LIME_NUM_SAMPLES = 5000
+
+logger = logging.getLogger(__name__)
 
 UP_COLOR, DOWN_COLOR = "#2e7d32", "#c62828"  # green = towards popular, red = away
 
@@ -109,8 +113,9 @@ def _encode(X: pd.DataFrame, feature_names: list[str], categories: dict) -> np.n
 class LimeSetup:
     """Everything needed to build a LimeTabularExplainer for one request.
 
-    The explainer itself is created inside explain_lime with the requested
-    seed, so every call is reproducible and nothing random is shared.
+    This is the saved LIME explainer state (artifacts/lime_setup.joblib). The
+    explainer itself is created inside explain_lime with the requested seed,
+    so every call is reproducible and nothing random is shared.
     """
     feature_names: list[str]
     categories: dict[str, list[str]]  # categorical feature -> sorted category list
@@ -144,8 +149,9 @@ def build_lime_explainer(background, feature_names, categorical_features, catego
     Returns a LimeSetup holding the label-encoded background, the category
     lists and the feature order. `categories` maps each categorical feature to
     its allowed values (e.g. metadata["categorical"]); if omitted, the sorted
-    values seen in the background are used. Cheap and deterministic, so the
-    app can call it on every request (D7).
+    values seen in the background are used. Cheap and deterministic. The result
+    is saved by save_explainers; the seeded LimeTabularExplainer is created
+    from it per request in explain_lime (D7).
     """
     feature_names = list(feature_names)
     if categories is None:
@@ -194,6 +200,44 @@ def explain_lime(explainer, model, x, seed: int, num_features: int = 10) -> dict
         "surrogate_pred": float(np.ravel(exp.local_pred)[0]),
         "model_pred": float(predict_popular(model, x)[0]),
     }
+
+
+# ---------------------------------------------------------------- saved explainers
+def save_explainers(model, background, metadata) -> None:
+    """Save the SHAP explainer and LIME's state to artifacts/ (called by train.py).
+
+    LimeTabularExplainer itself can't be pickled (it holds lambdas), so for LIME
+    the saved explainer is the LimeSetup; explain_lime builds the seeded
+    LimeTabularExplainer from it on every request.
+    """
+    shap_explainer = build_shap_explainer(model, background)
+    lime_setup = build_lime_explainer(
+        background, metadata["features"], common.CATEGORICAL_FEATURES, metadata["categorical"])
+    joblib.dump(shap_explainer, common.SHAP_EXPLAINER_FILE, compress=3)
+    joblib.dump(lime_setup, common.LIME_SETUP_FILE, compress=3)
+
+
+def load_explainers(model, background, metadata):
+    """Return (shap_explainer, lime_setup) from the saved files in artifacts/.
+
+    A file that is missing or can't be unpickled (e.g. saved on Windows and
+    read on the Linux host, or by other library versions) is rebuilt from the
+    background sample instead, with a warning, so the app still starts.
+    """
+    try:
+        shap_explainer = joblib.load(common.SHAP_EXPLAINER_FILE)
+    except Exception as exc:  # noqa: BLE001 - any failure means "rebuild"
+        logger.warning("Could not load %s (%s: %s); rebuilding the SHAP explainer.",
+                       common.SHAP_EXPLAINER_FILE.name, type(exc).__name__, exc)
+        shap_explainer = build_shap_explainer(model, background)
+    try:
+        lime_setup = joblib.load(common.LIME_SETUP_FILE)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not load %s (%s: %s); rebuilding the LIME setup.",
+                       common.LIME_SETUP_FILE.name, type(exc).__name__, exc)
+        lime_setup = build_lime_explainer(
+            background, metadata["features"], common.CATEGORICAL_FEATURES, metadata["categorical"])
+    return shap_explainer, lime_setup
 
 
 # ---------------------------------------------------------------- agreement

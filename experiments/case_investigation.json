@@ -1,0 +1,53 @@
+{
+  "single_bin_features": [
+    "kw_max_max"
+  ],
+  "share_at_max_kw_max_max": 0.762,
+  "case_3_lime_weight_kw_max_max": 0.0,
+  "case_3_replace_with_typical": {
+    "shap_top3": {
+      "kw_max_max": {
+        "value": 69100.0,
+        "typical_value": 843300.0,
+        "probability_before": 0.6475279331207275,
+        "probability_after": 0.524745523929596
+      },
+      "LDA_00": {
+        "value": 0.799913290521,
+        "typical_value": 0.0400001088608,
+        "probability_before": 0.6475279331207275,
+        "probability_after": 0.5569035410881042
+      },
+      "kw_avg_avg": {
+        "value": 3094.79928873,
+        "typical_value": 2929.9126245850002,
+        "probability_before": 0.6475279331207275,
+        "probability_after": 0.6323744654655457
+      }
+    },
+    "lime_top3": {
+      "self_reference_min_shares": {
+        "value": 0.0,
+        "typical_value": 1300.0,
+        "probability_before": 0.6475279331207275,
+        "probability_after": 0.5917089581489563
+      },
+      "weekday": {
+        "value": "tuesday",
+        "typical_value": "wednesday",
+        "probability_before": 0.6475279331207275,
+        "probability_after": 0.6662497520446777
+      },
+      "self_reference_avg_sharess": {
+        "value": 0.0,
+        "typical_value": 2361.833333335,
+        "probability_before": 0.6475279331207275,
+        "probability_after": 0.6516692042350769
+      }
+    }
+  },
+  "n_rows": 30,
+  "corr_lime_r2_vs_distance_from_0.5": 0.41829203077212784,
+  "corr_lime_r2_vs_top3_agreement": 0.49285223267165307,
+  "n_surrogate_predicts_other_class": 8
+}

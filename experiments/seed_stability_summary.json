@@ -1,5 +1,5 @@
 {
-  "row_id": 26668,
+  "row_id": 29675,
   "seeds": [
     0,
     1,
@@ -8,31 +8,32 @@
     4
   ],
   "features_in_top3_of_all_runs": [
-    "channel"
+    "channel",
+    "weekday"
   ],
   "features_in_top10_of_all_runs": [
     "channel",
     "global_subjectivity",
     "kw_avg_avg",
-    "kw_avg_min",
+    "kw_max_avg",
     "kw_min_avg",
-    "kw_min_max",
-    "self_reference_avg_sharess",
+    "n_unique_tokens",
+    "self_reference_min_shares",
     "weekday"
   ],
   "top3_frequency": {
     "channel": 5,
-    "kw_min_avg": 4,
-    "self_reference_avg_sharess": 4,
+    "weekday": 5,
+    "kw_min_avg": 3,
     "kw_avg_avg": 2
   },
-  "mean_pairwise_jaccard_top3": 0.65,
+  "mean_pairwise_jaccard_top3": 0.7,
   "min_pairwise_jaccard_top3": 0.5,
   "lime_r2_per_seed": {
-    "0": 0.22727429372145747,
-    "1": 0.21073650568040725,
-    "2": 0.20432950697516505,
-    "3": 0.21393741793277699,
-    "4": 0.22528313027339586
+    "0": 0.2115751571607437,
+    "1": 0.2126962312335553,
+    "2": 0.21358964751820897,
+    "3": 0.20841873577215841,
+    "4": 0.22597604729307452
   }
 }

@@ -1,15 +1,16 @@
 """Evaluate LIME and SHAP on random held-out test rows, pick case studies, check LIME seeds.
 
 Run after a full `python train.py`:
-    python evaluate_explanations.py              # 50 rows (the first 30 are reported separately)
-    python evaluate_explanations.py --n-obs 30   # 30 rows; files get an "_n30" suffix, so the 50-row results stay
+    python evaluate_explanations.py              # the main result: 30 random test rows
+    python evaluate_explanations.py --n-obs 50   # optional larger check; files get an "_n50" suffix
 
-Loads saved artifacts only; nothing is retrained. The SHAP additivity gate
+Loads saved artifacts only (model, background sample, SHAP explainer, LIME
+setup); nothing is retrained. The SHAP additivity gate
 (rule D2) runs first: if it fails, nothing is written.
 
 Writes (experiments/)
     explanation_eval.csv      one line per row (LIME R2, SHAP error, agreement, ...)
-    explanation_summary.csv   mean/median/min/max, columns first_30 and all_<n>
+    explanation_summary.csv   mean/median/min/max, one column rows_<n>
     case_studies.csv          the three case studies (rules in CASE_RULES)
     seed_stability.csv        LIME weights for seeds 0..4 on the median-R2 row
     seed_stability_summary.json
@@ -28,7 +29,6 @@ from matplotlib.figure import Figure
 import common
 import explainer_utils as eu
 
-FIRST_N = 30  # the brief says 30 in one section and 50 in another; report both
 METRICS = ["lime_r2", "shap_abs_error", "top3_agreement", "directional_agreement"]
 
 CASE_RULES = {
@@ -39,7 +39,7 @@ CASE_RULES = {
 
 
 def output_path(directory, name: str, suffix: str):
-    """directory/name with the suffix inserted before the extension (empty for the default 50 rows)."""
+    """directory/name with the suffix inserted before the extension (empty for the default 30 rows)."""
     path = directory / name
     return path.with_name(f"{path.stem}{suffix}{path.suffix}")
 
@@ -49,9 +49,7 @@ def load_everything():
     model = joblib.load(common.MODEL_FILE)
     background = pd.read_csv(common.BACKGROUND_FILE)
     metadata = json.loads(common.METADATA_FILE.read_text(encoding="utf-8"))
-    shap_explainer = eu.build_shap_explainer(model, background)
-    lime_setup = eu.build_lime_explainer(
-        background, metadata["features"], common.CATEGORICAL_FEATURES, metadata["categorical"])
+    shap_explainer, lime_setup = eu.load_explainers(model, background, metadata)
     return model, background, shap_explainer, lime_setup
 
 
@@ -88,16 +86,13 @@ def evaluate_rows(model, shap_explainer, lime_setup, X_eval, y_eval):
 
 # ---------------------------------------------------------------- summary
 def summarize(table: pd.DataFrame, n_obs: int) -> pd.DataFrame:
-    """mean/median/min/max (and n defined) for each metric, first 30 rows vs all rows."""
-    groups = {f"first_{FIRST_N}": table.head(FIRST_N), f"all_{n_obs}": table}
+    """mean/median/min/max (and n defined) for each metric over the evaluated rows."""
     rows = []
     for metric in METRICS:
+        values = table[metric].dropna()  # directional agreement is undefined without shared features
         for stat in ["n_defined", "mean", "median", "min", "max"]:
-            row = {"metric": metric, "statistic": stat}
-            for label, part in groups.items():
-                values = part[metric].dropna()  # directional agreement is undefined without shared features
-                row[label] = len(values) if stat == "n_defined" else float(getattr(values, stat)())
-            rows.append(row)
+            rows.append({"metric": metric, "statistic": stat,
+                         f"rows_{n_obs}": len(values) if stat == "n_defined" else float(getattr(values, stat)())})
     return pd.DataFrame(rows, dtype=object)  # object: n_defined stays an int, not 30.0
 
 
@@ -212,9 +207,9 @@ def seed_figure(table: pd.DataFrame, row_id: int, labels: dict, path) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--n-obs", type=int, default=common.N_EVAL_OBS,
-                        help="number of random test rows (default 50)")
+                        help="number of random test rows (default 30; other values write _n<N> files)")
     args = parser.parse_args()
-    # Other row counts must not overwrite the 50-row results and figures.
+    # Other row counts must not overwrite the 30-row results and figures.
     suffix = "" if args.n_obs == common.N_EVAL_OBS else f"_n{args.n_obs}"
 
     model, background, shap_explainer, lime_setup = load_everything()
@@ -245,7 +240,7 @@ def main() -> None:
     print(case_table[["case", "row_id", "lime_r2", "top3_agreement", "directional_agreement"]].to_string(index=False))
 
     # Seed stability on the row whose LIME R2 is closest to the median. Two rows can be exactly
-    # equally close (26668 and 29675 are, for 50 rows): ties go to the lowest row_id.
+    # equally close (26668 and 29675 are, for 50 rows; for 30 rows it is 29675): ties go to the lowest row_id.
     gap = (table["lime_r2"] - table["lime_r2"].median()).abs()
     stab_row = int(table.assign(gap=gap).sort_values(["gap", "row_id"])["row_id"].iloc[0])
     stab_table, stab_summary = seed_stability(model, lime_setup, details[stab_row]["x"], stab_row)
