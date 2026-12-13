@@ -15,20 +15,16 @@ def new_app() -> AppTest:
 
 
 def predicted_app() -> AppTest:
-    """App after loading a sample article and pressing Predict."""
+    """App after loading a real example, which is predicted straight away."""
     at = new_app()
     at.button(key="load_sample").click().run()
-    at.button(key="predict").click().run()
     assert not at.exception
     assert not at.error
     return at
 
 
 def all_text(at: AppTest) -> str:
-    parts = [m.value for m in at.markdown] + [m.label for m in at.metric] + [str(m.value) for m in at.metric]
-    parts += [h.value for h in at.header] + [c.value for c in at.caption] + [w.value for w in at.warning]
-    parts += [s.value for s in at.success]
-    return "\n".join(parts)
+    return "\n".join(e.value for e in list(at.markdown) + list(at.caption))
 
 
 def test_app_starts():
@@ -36,19 +32,33 @@ def test_app_starts():
     assert at.button(key="predict")
     assert at.number_input(key="num_imgs").label == "Images"
     assert at.selectbox(key="channel")
+    assert "Prediction: " in all_text(at)  # the first visit already shows a typical article
+
+
+def test_every_feature_has_an_input():
+    at = new_app()
+    keys = {w.key for w in list(at.number_input) + list(at.selectbox)}
+    assert set(common.feature_columns(common.load_clean())) == keys
 
 
 def test_sample_article_prediction_and_diagnostics():
     at = predicted_app()
     text = all_text(at)
-    assert any(e.value in ("Prediction: **Popular**", "Prediction: **Not popular**")
-               for e in list(at.success) + list(at.warning))
-    for expected in ["Prediction: ", "P(popular)", "P(not popular)",
-                     "Fidelity R² (weighted)", "Black-box probability", "Surrogate prediction",
-                     "Baseline (expected value)", "Reconstructed output", "|Error|",
+    for expected in ["Prediction: ", "Popular ", "Not popular ",
+                     "Fidelity R² (weighted)", "Black-box prediction", "Surrogate prediction",
+                     "Baseline (expected value)", "Reconstructed output", "Absolute error",
                      "Scale: probability of 'popular'", "Top-3 agreement", "Directional agreement",
                      "Limitations"]:
         assert expected in text, expected
+
+
+def test_predict_button_updates_the_answer():
+    at = new_app()
+    before = all_text(at)
+    at.selectbox(key="weekday").set_value("saturday").run()
+    at.button(key="predict").click().run()
+    assert not at.exception and not at.info
+    assert all_text(at) != before
 
 
 def test_results_persist_after_rerun_and_flag_changed_inputs():
@@ -79,3 +89,7 @@ def test_out_of_range_input_shows_error_and_no_prediction():
     assert not at.exception
     assert any(e.value.startswith("Images:") for e in at.error)
     assert "Prediction: " not in all_text(at)
+
+    at.number_input(key="num_imgs").set_value(3).run()  # corrected: the error goes away
+    assert not at.error
+    assert at.info

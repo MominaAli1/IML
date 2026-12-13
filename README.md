@@ -19,6 +19,7 @@ Predicts whether a Mashable article will be **popular** (≥ 1,400 social-media 
 | `evaluate_explanations.py` | Explanation evaluation on 30 test rows, case studies, seed stability |
 | `investigate_cases.py` | Tests the reasons behind the case-study results (writes `experiments/case_investigation.json`) |
 | `app.py` | Streamlit app (loads saved artifacts, never retrains) |
+| `ui.py`, `.streamlit/config.toml` | Look of the app: styles, colours, font and the HTML for the answer, bars and tables |
 | `tests/` | Automated tests (`pytest -q`): data split, SHAP additivity (including random forests), LIME/SHAP feature mapping, agreement math, model choice, case studies, bootstrap, artifact consistency, saved explainers equal rebuilt ones, app run and input validation |
 | `requirements.in` | Top-level dependency pins; `requirements.txt` is the full lock compiled from it |
 | `data/` | Raw CSV, attribute descriptions, saved test-set row IDs |
