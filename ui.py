@@ -3,7 +3,7 @@
 Every function returns an HTML string for show(). Nothing here knows about the
 model. The picture is an archery target with ten rings, so one ring is 10% of
 probability: the closer the dart is to the middle, the higher the chance.
-Blue = helps the chance, red = hurts it (readable for colour-blind people).
+Blue = increases the probability, red = decreases it (readable for colour-blind people).
 """
 
 import math
@@ -40,12 +40,12 @@ button[data-variant="pills"][aria-checked="true"] p { color:#fff !important; }
 .st-key-load_sample button { min-height:56px; background:transparent; border:2.5px solid var(--ink); }
 .st-key-load_sample button p { font-weight:700; }
 
-/* the throw */
-.throw { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); align-items:center; gap:.5rem; }
-.throw svg { width:100%; height:auto; display:block; overflow:visible; }
-.throw .word { font-family:var(--fat); font-size:clamp(3.4rem,6.6vw,5.4rem); line-height:.88; }
-.throw .chance { font-size:1.35rem; font-weight:700; line-height:1.25; margin:.6rem 0 .35rem; }
-.throw p { margin:0; line-height:1.4; }
+/* the prediction */
+.result { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); align-items:center; gap:.5rem; }
+.result svg { width:100%; height:auto; display:block; overflow:visible; }
+.result .word { font-family:var(--fat); font-size:clamp(2.9rem,4.4vw,3.5rem); line-height:.95; }
+.result .chance { font-size:1.35rem; font-weight:700; line-height:1.25; margin:.6rem 0 .35rem; }
+.result p { margin:0; line-height:1.4; }
 .dart { animation:fly .5s cubic-bezier(.3,.1,.3,1) both; }
 @keyframes fly { from { transform:translate(260px,-230px); opacity:0; } 70% { transform:none; opacity:1; } 80% { transform:rotate(2deg); } 90% { transform:rotate(-1deg); } to { transform:none; } }
 @media (prefers-reduced-motion:reduce) { .dart { animation:none; } }
@@ -93,8 +93,8 @@ button[data-variant="pills"][aria-checked="true"] p { color:#fff !important; }
 @media (max-width:640px) {
   .block-container { padding:3.25rem 1rem 3rem; }
   button[data-variant="pills"] { padding:.35rem .55rem; }
-  .throw { grid-template-columns:minmax(0,1fr); justify-items:center; text-align:center; }
-  .throw svg { max-width:330px; }
+  .result { grid-template-columns:minmax(0,1fr); justify-items:center; text-align:center; }
+  .result svg { max-width:330px; }
   .st-key-why { padding:.5rem 1rem 1.25rem; border-radius:20px; }
   .stTabs [role="tablist"] { gap:1.05rem; }
   .stTabs [role="tab"] p { font-size:.98rem; }
@@ -135,7 +135,7 @@ def title() -> str:
     return f'<div class="title" role="heading" aria-level="1" aria-label="Hit or Miss">Hit<br>{target}r Miss</div>'
 
 
-def throw(probability: float, word: str, prediction: str, shares: int) -> str:
+def result(probability: float, prediction: str, shares: int) -> str:
     """The target with the dart where the probability puts it, and the result in words."""
     distance = RADIUS * (1 - probability)
     x, y = distance * math.cos(DART_ANGLE), distance * math.sin(DART_ANGLE)
@@ -144,16 +144,16 @@ def throw(probability: float, word: str, prediction: str, shares: int) -> str:
             '<path d="M88 0H140" stroke="#23102e" stroke-width="6"/>'
             '<path d="M118 0L146 -30H182L160 0Z" fill="#12b795"/><path d="M118 0L146 30H182L160 0Z" fill="#0c8f75"/>')
     return (
-        f'<div class="throw"><svg viewBox="-200 -235 480 500" role="img" '
-        f'aria-label="Dart on a target: {probability:.0%} chance of being popular">'
+        f'<div class="result"><svg viewBox="-200 -235 480 500" role="img" '
+        f'aria-label="Dart on a target: {probability:.0%} probability of being popular">'
         '<path d="M-95 130L-135 255M95 130L135 255" stroke="#23102e" stroke-width="16" stroke-linecap="round"/>'
         f'{_rings()}<circle r="{RADIUS / 2:.0f}" fill="none" stroke="#ffffff" stroke-width="5" stroke-dasharray="3 11" stroke-linecap="round"/>'
         f'<g transform="translate({x:.1f} {y:.1f})"><g class="dart">'
         f'<g transform="translate(5 12) rotate(-42)" opacity=".18">{dart}</g><g transform="rotate(-42)">{dart}</g></g></g></svg>'
-        f'<div><div class="word">{escape(word)}</div><div class="chance">{probability:.0%} chance of {shares:,} shares</div>'
-        f'<p>Prediction: <b>{escape(prediction)}</b></p>'
+        f'<div><p><b>Prediction: </b></p><div class="word">{escape(prediction)}</div>'
+        f'<div class="chance">{probability:.0%} probability of {shares:,}+ shares</div>'
         f'<p>Popular {probability:.1%}<br>Not popular {1 - probability:.1%}</p>'
-        '<p class="small">Closer to the middle is better. Hits land inside the dotted ring.</p></div></div>'
+        '<p class="small">Closer to the centre means a higher probability. The dotted ring marks 50%.</p></div></div>'
     )
 
 
@@ -166,11 +166,11 @@ def bars(rows: list[tuple[str, str, float]], rest: float | None = None) -> str:
     """Bars for (name, value, effect) rows; `rest` adds one row for all other features."""
     longest = max(abs(effect) for effect in [e for _, _, e in rows] + [rest or 0])
     html = ('<div class="bars"><div class="row heads"><div class="name"></div><div class="track">'
-            '<span style="color:var(--down)">Hurts</span><span style="color:var(--up)">Helps</span></div><div class="num">points</div></div>')
+            '<span style="color:var(--down)">Decreases</span><span style="color:var(--up)">Increases</span></div><div class="num">% pts</div></div>')
     for name, value, effect in rows:
         html += _bar_row(f"{escape(name)} <em>{escape(value)}</em>", effect, longest)
     if rest is not None:
-        html += _bar_row("Everything else", rest, longest, "rest")
+        html += _bar_row("All other features", rest, longest, "rest")
     return html + "</div>"
 
 
@@ -199,9 +199,9 @@ def podium(shap_names: list[str], lime_names: list[str]) -> str:
 
 
 def sides(up: list[tuple[str, str]], down: list[tuple[str, str]]) -> str:
-    """The strongest features that helped and hurt, in two columns."""
+    """The strongest features that increase and decrease the probability, in two columns."""
     def column(heading: str, colour: str, items: list[tuple[str, str]]) -> str:
         lines = "".join(f"<p>{escape(name)}<span>{escape(value)}</span></p>" for name, value in items)
-        return f'<div style="--c:var({colour})"><h4>{heading}</h4>{lines or "<p>Nothing</p>"}</div>'
+        return f'<div style="--c:var({colour})"><h4>{heading}</h4>{lines or "<p>None</p>"}</div>'
 
-    return f'<div class="sides">{column("Helped", "--up", up)}{column("Hurt", "--down", down)}</div>'
+    return f'<div class="sides">{column("Increases", "--up", up)}{column("Decreases", "--down", down)}</div>'

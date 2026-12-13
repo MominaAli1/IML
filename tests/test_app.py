@@ -44,11 +44,11 @@ def test_every_feature_has_an_input():
 def test_sample_article_prediction_and_diagnostics():
     at = predicted_app()
     text = all_text(at)
-    for expected in ["Prediction: ", "chance of 1,400 shares", "Popular ", "Not popular ",
+    for expected in ["Prediction: ", "probability of 1,400+ shares", "Popular ", "Not popular ",
                      "Fidelity R² (weighted)", "Black-box prediction", "Surrogate prediction",
                      "Baseline (expected value)", "Reconstructed output", "Absolute error",
                      "Scale: probability of", "Top-3 agreement", "Directional agreement",
-                     "The biggest thing ", "Limitations"]:
+                     "in probability: ", "Limitations"]:
         assert expected in text, expected
 
 
@@ -69,7 +69,7 @@ def test_results_persist_after_rerun_and_flag_changed_inputs():
 
     at.number_input(key="num_imgs").set_value(at.number_input(key="num_imgs").value + 1).run()
     assert "Prediction: " in all_text(at)
-    assert any("changed the story" in i.value for i in at.info)
+    assert any("inputs have changed" in i.value for i in at.info)
 
 
 def test_buttons_show_readable_names_but_store_raw_codes():
