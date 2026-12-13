@@ -32,7 +32,10 @@ def test_test_ids_reproducible(split):
     assert test_again.index.equals(test.index)
 
 
-def test_first_30_evaluation_rows_are_a_prefix_of_the_50(split):
+def test_evaluation_rows_default_to_30_and_are_a_prefix_of_the_50_gate_rows(split):
     _, test = split
-    assert common.evaluation_rows(test, 30).index.equals(common.evaluation_rows(test).index[:30])
-    assert len(common.evaluation_rows(test)) == common.N_EVAL_OBS
+    rows = common.evaluation_rows(test)
+    assert len(rows) == common.N_EVAL_OBS == 30
+    gate_rows = common.evaluation_rows(test, common.SHAP_GATE_OBS)
+    assert len(gate_rows) == common.SHAP_GATE_OBS == 50
+    assert rows.index.equals(gate_rows.index[:30])

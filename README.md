@@ -2,7 +2,7 @@
 
 Predicts whether a Mashable article will be **popular** (≥ 1,400 social-media shares) and explains each prediction with **LIME** and **SHAP**, deployed as a Streamlit web app.
 
-- **Project plan and task list:** [PLAN.md](PLAN.md). Read this first.
+- **Internal planning log:** [PLAN.md](PLAN.md) (project plan, decisions and task list; not needed to use the app).
 - **Live app:** https://iml-news.streamlit.app/ (free hosting: if it's asleep, click "wake up" and wait about a minute)
 - **Report:** [report/report.md](report/report.md)
 - **Dataset:** [Online News Popularity](https://archive.ics.uci.edu/dataset/332/online+news+popularity) (UCI, CC BY 4.0). 39,644 articles, 58 predictive attributes.
@@ -11,18 +11,19 @@ Predicts whether a Mashable article will be **popular** (≥ 1,400 social-media 
 
 | Path | Purpose |
 |---|---|
-| `common.py` | Paths, settings, data cleaning, fixed train/test split, the 50 evaluation rows (shared by everything) |
+| `common.py` | Paths, settings, data cleaning, fixed train/test split, the 30 evaluation rows (shared by everything) |
 | `eda.ipynb` | Exploratory data analysis |
-| `train.py` | Model comparison, hyperparameter tuning, SHAP gate, saves artifacts (never looks at test labels) |
+| `train.py` | Model comparison, hyperparameter tuning, SHAP gate, saves the model, background sample, metadata and explainers (never looks at test labels) |
 | `test_metrics.py` | Scores every tuned model once on the test set; bootstrap of the AUC gap to the baseline |
-| `explainer_utils.py` | LIME/SHAP explanations, diagnostics, agreement metrics, the bar chart used by the app and the report |
-| `evaluate_explanations.py` | Explanation evaluation on 50 test rows, case studies, seed stability |
+| `explainer_utils.py` | LIME/SHAP explanations, saving and loading the explainers, agreement metrics, the bar chart used by the app and the report |
+| `evaluate_explanations.py` | Explanation evaluation on 30 test rows, case studies, seed stability |
+| `investigate_cases.py` | Tests the reasons behind the case-study results (writes `experiments/case_investigation.json`) |
 | `app.py` | Streamlit app (loads saved artifacts, never retrains) |
-| `tests/` | Automated tests (`pytest -q`): data split, SHAP additivity (including random forests), LIME/SHAP feature mapping, agreement math, model choice, case studies, bootstrap, artifact consistency, app run and input validation |
+| `tests/` | Automated tests (`pytest -q`): data split, SHAP additivity (including random forests), LIME/SHAP feature mapping, agreement math, model choice, case studies, bootstrap, artifact consistency, saved explainers equal rebuilt ones, app run and input validation |
 | `requirements.in` | Top-level dependency pins; `requirements.txt` is the full lock compiled from it |
 | `data/` | Raw CSV, attribute descriptions, saved test-set row IDs |
 | `experiments/` | Experiment records: CV results, test metrics, explanation evaluation |
-| `artifacts/` | Saved model pipeline, explainer background sample, metadata (`tuned_models/` is git-ignored: only a full `train.py` run creates it) |
+| `artifacts/` | Saved model pipeline, SHAP explainer, LIME setup, explainer background sample, metadata (`tuned_models/` is git-ignored: only a full `train.py` run creates it) |
 | `figures/` | EDA charts, ROC curves, confusion matrix, case-study and seed-stability plots |
 | `report/` | Project report |
 
@@ -49,12 +50,13 @@ The dataset is included in `data/`. To download it again: <https://archive.ics.u
 python train.py --quick          # first draft: LR + XGBoost, small search (~2 min) -> artifacts/, experiments/
 python train.py                  # full run: 4 models, 5-fold CV (slow); also saves artifacts/tuned_models/
 python test_metrics.py           # test-set scores of every tuned model (needs artifacts/tuned_models/)
-python evaluate_explanations.py  # LIME/SHAP evaluation on 50 test rows, case studies, seed stability
+python evaluate_explanations.py  # LIME/SHAP evaluation on 30 test rows, case studies, seed stability
+python investigate_cases.py      # checks why LIME and SHAP disagree in the case studies
 pytest -q                        # all tests should pass
 streamlit run app.py             # opens the app at http://localhost:8501
 ```
 
-Run order for the full results: `train.py`, then `test_metrics.py`, then `evaluate_explanations.py`.
+Run order for the full results: `train.py`, then `test_metrics.py`, then `evaluate_explanations.py`, then `investigate_cases.py`.
 `test_metrics.py` needs the git-ignored `artifacts/tuned_models/` that a full `train.py` run creates (it stops with a message if
 the saved artifacts come from `--quick` or a model file is missing), and it refuses to run twice unless `--force` is given.
 
@@ -63,14 +65,15 @@ the saved artifacts come from `--quick` or a model file is missing), and it refu
 Options:
 - `python train.py --n-iter 5` overrides the number of hyperparameter settings per model.
 - `python train.py --quick` refuses to overwrite artifacts from a full run (metadata says `trained_with: "full"`); add `--force` to overwrite them anyway.
-- `python evaluate_explanations.py --n-obs 30` explains 30 test rows instead of the default 50. Its files get an `_n30` suffix, so the 50-row results and figures are not overwritten.
+- `python evaluate_explanations.py --n-obs 50` is an optional larger check on 50 test rows (the 30 rows are the first 30 of them). Its files get an `_n50` suffix, so the main 30-row results and figures are not overwritten.
 
 All randomness uses the seed in `common.py` (`SEED = 42`), and the test set is fixed by `data/test_ids.csv`.
 
 ## Deployment and MLOps notes
 
-- The app loads saved artifacts only and never retrains.
-- LIME's explainer can't be pickled (its discretizer contains lambdas), so the app rebuilds it at start-up from `artifacts/background_sample.csv`. Nothing is fitted, and it is cached with `st.cache_resource`.
+- The app loads saved artifacts only and never retrains: the model (`best_model.joblib`), the SHAP explainer (`shap_explainer.joblib`), LIME's saved state (`lime_setup.joblib`), the background sample and the metadata. `train.py` writes all of them.
+- LIME's `LimeTabularExplainer` can't be pickled (its discretizer contains lambdas), so `lime_setup.joblib` holds the explainer's state instead (background data, category lists, feature order). The seeded LIME explainer is created from it on every request, so each explanation is reproducible and no random state is shared. The loaded files are cached with `st.cache_resource`.
+- If an explainer file is missing or can't be loaded (for example after a library version change), the app rebuilds it from `artifacts/background_sample.csv` and logs a warning.
 - Dependency versions are pinned in `requirements.txt`. Saved models are only guaranteed to load with the same scikit-learn / LightGBM / XGBoost / SHAP versions used to train them.
 - `artifacts/` and `experiments/` are committed so Streamlit Community Cloud can load them. GitHub rejects files over 100 MB: if a large random forest wins and its files are too big, shrink its search space in `train.py` or deploy a boosted model.
 - Streamlit Community Cloud: choose this repo, branch `main`, main file `app.py`, and under Advanced settings select Python 3.14 (or the closest available version, then re-pin `requirements.txt` to match).

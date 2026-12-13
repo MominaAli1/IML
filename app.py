@@ -3,10 +3,10 @@
 Run locally:  streamlit run app.py
 
 The app only LOADS saved artifacts (artifacts/); it never retrains.
-The model, background sample, metadata, SHAP explainer and the plain-English
-feature labels (feature_labels.json) are cached once per server start. The
-LIME explainer is built on every request with a fixed seed (PLAN.md D7): it is
-cheap, and a shared one would share random state.
+The model, background sample, metadata, the saved SHAP explainer and LIME setup
+(artifacts/*.joblib) and the plain-English feature labels (feature_labels.json)
+are loaded once per server start. The seeded LIME explainer is created from the
+saved setup on every request (PLAN.md D7): a shared one would share random state.
 
 Page sections
 0. Intro      what the app does and how to use it (+ "About this app" sidebar)
@@ -52,12 +52,12 @@ GROUP_INFO = {
 
 @st.cache_resource
 def load_artifacts():
-    """Load the model, background sample, metadata and SHAP explainer once."""
+    """Load the model, background sample, metadata and both saved explainers once."""
     model = joblib.load(common.MODEL_FILE)
     background = pd.read_csv(common.BACKGROUND_FILE)
     metadata = json.loads(common.METADATA_FILE.read_text(encoding="utf-8"))
-    shap_explainer = explainer_utils.build_shap_explainer(model, background)
-    return model, background, metadata, shap_explainer
+    shap_explainer, lime_setup = explainer_utils.load_explainers(model, background, metadata)
+    return model, background, metadata, shap_explainer, lime_setup
 
 
 @st.cache_resource
@@ -133,7 +133,7 @@ def init_state(metadata: dict) -> None:
 
 def load_random_sample() -> None:
     """Button callback: copy a random background (training) row into the inputs."""
-    _, background, metadata, _ = load_artifacts()
+    _, background, metadata, _, _ = load_artifacts()
     row = background.sample(1).iloc[0]
     for feature in metadata["features"]:
         st.session_state[feature] = widget_value(feature, row[feature], metadata)
@@ -219,11 +219,9 @@ def current_inputs(metadata: dict) -> dict:
 # ---------------------------------------------------------------- prediction
 def predict_and_explain(inputs: dict) -> dict:
     """Run the model, LIME and SHAP on one valid article and return all results."""
-    model, background, metadata, shap_explainer = load_artifacts()
+    model, background, metadata, shap_explainer, lime_setup = load_artifacts()
     x = to_frame(inputs, background)
-    lime_explainer = explainer_utils.build_lime_explainer(
-        background, metadata["features"], common.CATEGORICAL_FEATURES, metadata["categorical"])
-    lime = explainer_utils.explain_lime(lime_explainer, model, x, seed=common.SEED)
+    lime = explainer_utils.explain_lime(lime_setup, model, x, seed=common.SEED)
     shap_result = explainer_utils.explain_shap(shap_explainer, model, x)
     # The charts are drawn once here and stored with the results, so a rerun only redisplays them.
     names = {f: label(f) for f in metadata["features"]}
@@ -384,7 +382,7 @@ def render_results(results: dict, metadata: dict) -> None:
 # ---------------------------------------------------------------- page
 def main() -> None:
     st.set_page_config(page_title="News Popularity Explainer", layout="wide")
-    _, _, metadata, _ = load_artifacts()
+    _, _, metadata, _, _ = load_artifacts()
     render_sidebar(metadata)
     render_intro(metadata)
 

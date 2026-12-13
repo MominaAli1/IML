@@ -27,11 +27,13 @@ Steps
      artifacts/background_sample.csv  1000 train rows (raw features) for SHAP/LIME
      artifacts/metadata.json          feature names, input ranges, defaults,
                                       category options, model name, CV scores
+     artifacts/shap_explainer.joblib  fitted SHAP explainer (loaded by the app)
+     artifacts/lime_setup.joblib      LIME explainer state (loaded by the app)
      artifacts/tuned_models/*.joblib  every tuned model, for test_metrics.py
                                       (local only: git-ignored, too big to commit)
 
 Leakage rules: test LABELS are never used here (test metrics come from
-test_metrics.py, run once). The only test rows touched are the 50 evaluation
+test_metrics.py, run once). The only test rows touched are the 50 SHAP-gate
 rows, and only as inputs for the SHAP additivity check (no labels, no AUC).
 The background sample and the metadata ranges/defaults come from train only.
 
@@ -324,11 +326,12 @@ def build_metadata(X_train: pd.DataFrame, model_name: str, quick: bool, cv_auc: 
 
 
 def save_artifacts(best_pipeline, background: pd.DataFrame, metadata: dict) -> None:
-    """Write best_model.joblib, background_sample.csv and metadata.json."""
+    """Write best_model.joblib, background_sample.csv, metadata.json and the two explainer files."""
     common.ARTIFACTS_DIR.mkdir(exist_ok=True)
     joblib.dump(best_pipeline, common.MODEL_FILE)
     background.to_csv(common.BACKGROUND_FILE, index=False)
     common.METADATA_FILE.write_text(json.dumps(metadata, indent=2), encoding="utf-8")
+    explainer_utils.save_explainers(best_pipeline, background, metadata)
 
 
 def save_tuned_models(searches: dict) -> None:
@@ -394,8 +397,9 @@ def main() -> None:
 
     # Same background sample as the one saved for the app
     background = X_train.sample(BACKGROUND_SIZE, random_state=common.SEED)
-    # The 50 evaluation rows (inputs only, no labels), same as evaluate_explanations.py and the tests
-    X_eval = common.evaluation_rows(X_test)
+    # The 50 SHAP-gate rows (inputs only, no labels); the 30 evaluation rows of
+    # evaluate_explanations.py and the tests are the first 30 of them.
+    X_eval = common.evaluation_rows(X_test, common.SHAP_GATE_OBS)
 
     comparison = pd.DataFrame([comparison_row(name, s) for name, s in searches.items()])
     comparison = add_shap_gate(comparison, searches, background, X_eval)

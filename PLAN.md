@@ -5,22 +5,22 @@
 ---
 
 ## 00. Handoff: read this first if you're picking up the project
-Phase 1 (a working first draft) is **done and deployed**. Phase 2 is mostly done: T8, T9 and T11 are finished and T10's artifacts are in the Phase 2 branch. What remains is **T12 and Phase 3 (T13–T17 in §6)**, being handed to the other team member. If you're that member's AI agent, start here.
+Phase 1 (a working first draft) and Phase 2 (T8–T11) are **done, merged into `main` and deployed**: the live app at https://iml-news.streamlit.app/ runs the tuned XGBoost model. The report is in progress (`report/`). What remains is **T12 and the rest of Phase 3 (T13–T17 in §6)**, being handed to the other team member. If you're that member's AI agent, start here.
 
 **Setup (one time)**
 1. Ask the repo owner to add your GitHub account as a collaborator (repo → Settings → Collaborators). Without that you can't push.
 2. Install **Python 3.14**. The pinned packages in `requirements.txt` are locked for 3.14; another version may fail to install or to load the saved model.
 3. Clone, create a venv, then `pip install -r requirements-dev.txt` (see §3 / README).
-4. Check that everything works before changing anything: `pytest -q` should report **30 passed**, and `streamlit run app.py` should open the app locally.
+4. Check that everything works before changing anything: `pytest -q` should report **33 passed**, and `streamlit run app.py` should open the app locally.
 
 **How the live app works**
 - It runs on Streamlit Community Cloud, on the **repo owner's** Streamlit account, and **redeploys automatically from `main`** on every push.
 - Anything pushed to `main` goes live, so work on a branch and merge only when `pytest -q` passes.
 - If the live app breaks after a push, only the repo owner can see its logs or reboot it. Tell them.
-- The live URL goes in README.md (still to be added).
+- The live URL (https://iml-news.streamlit.app/) is in README.md.
 
 **What to do next**
-1. Merge the Phase 2 branch. B then redeploys so the live app runs the tuned model (the last step of T10). The full results already exist (§0): don't rerun `python train.py` or `test_metrics.py` (the test set is scored once). To check the code, run `pytest -q` and `python evaluate_explanations.py`.
+1. The full results already exist (§0): don't rerun `python train.py` or `test_metrics.py` (the test set is scored once). To check the code, run `pytest -q` and `python evaluate_explanations.py` (30 rows; it takes under a minute).
 2. **T12**, the case analysis, using `experiments/case_studies.csv`, `seed_stability*` and `figures/case_*`. Then Phase 3 (T13–T17).
 3. Keep **§0** and the checkboxes up to date as you finish tasks.
 4. Add any change of approach to the **§9 decision log** before changing §4.
@@ -46,13 +46,14 @@ Phase 1 (a working first draft) is **done and deployed**. Phase 2 is mostly done
     - **T6** working app, verified end to end in a browser
   - **T7:** deployed on Streamlit Cloud (add the URL to README.md)
   - **T13, pulled forward (readability):** plain-English labels and help for every input (`feature_labels.json`, checked against the dataset's `.names` file and the value ranges), grouped advanced inputs, intro + sidebar, "How to read this" under every result, results that stay on screen, a clearer summary. 17 tests passing.
-  - **Phase 2, in the Phase 2 branch:**
+  - **Phase 2, merged into `main`:**
     - **T8** full training (`python train.py`), selection rule D2: CV AUC LR 0.708, XGBoost 0.741, LightGBM 0.742, RandomForest 0.727. **XGBoost deployed**, chosen by the 1-SD simplicity rule (LightGBM is only 0.0007 better). All three black-box models pass the SHAP gate: XGBoost 2.6e-7, LightGBM 1.1e-4, RandomForest 5.4e-9 (after the RF correction in §9)
     - **T9** test set (7,693 rows), scored once: ROC-AUC LR 0.709, XGBoost 0.745, LightGBM 0.746, RandomForest 0.729. XGBoost: accuracy 0.682, F1 0.708. AUC gap XGBoost minus LR **+0.037** (95% bootstrap CI 0.030 to 0.044)
-    - **T10** the full-mode artifacts are in the branch; the redeploy of the live app is still to do
-    - **T11** `evaluate_explanations.py` on 50 test rows: LIME R² mean 0.204 (median 0.208, range 0.08–0.38); SHAP max |error| 2.6e-7; top-3 agreement mean 0.70 (first 30: 0.72); directional agreement 1.0 on the 48 rows where it is defined. Seed stability on row 26668: mean pairwise Jaccard 0.65, `channel` in the top 3 for all 5 seeds
-    - 30 tests passing
-- **Now:** the redeploy (end of T10), then **T12** (case analysis). T13's remaining parts (screenshots for the report) are done after the tuned model is live.
+    - **T10** the tuned model is deployed: https://iml-news.streamlit.app/
+    - **T11** `evaluate_explanations.py` on the 30 evaluation rows (the brief's number): LIME R² mean 0.206 (median 0.207, range 0.10–0.31); SHAP max |error| 1.5e-7; top-3 agreement mean 0.72; directional agreement 1.0 on the 29 rows where it is defined. Seed stability on row 29675: mean pairwise Jaccard 0.70, `channel` and `weekday` in the top 3 for all 5 seeds. The optional 50-row check (`--n-obs 50`, `_n50` files) gives mean R² 0.204 and top-3 agreement 0.70. See §9
+    - the app and `evaluate_explanations.py` load the saved SHAP explainer and LIME setup from `artifacts/` (see §9)
+    - 33 tests passing
+- **Now:** **T12** (case analysis) and the report (`report/`). T13's remaining parts (screenshots for the report) can be taken from the live app.
 - **Next after that:** Phase 3 (polish, report, submission), also in §6.
 - **Task map:**
   - Phase 1: T0 EDA, T1 drops, T2 quick training, T3 dependencies, T4 explainers, T5 tests, T6 interface, T7 test deploy
@@ -73,7 +74,7 @@ University ML course project (team of 2). Full brief: *"Project 2: Building and 
    - **SHAP diagnostics:** baseline (expected value), reconstructed output, absolute reconstruction error, and the **scale** (probability / log-odds / raw)
    - **Agreement:** top-3 feature agreement = |top3(LIME) ∩ top3(SHAP)| / 3, plus directional agreement on the shared features. Both methods must explain the **same output** and use the **original input features**
    - plain-language interpretation for non-technical users, **including limitations**
-3. **Evaluation:** 30 random test rows (another section says 50; we do both). Mean/median of LIME fidelity, SHAP error, top-3 agreement, directional agreement. 3 case studies (high fidelity + agreement, low fidelity, strong disagreement). 5-seed LIME stability on one row.
+3. **Evaluation:** 30 random test rows (the older brief also mentioned 50; 50 is only an optional extra check here). Mean/median of LIME fidelity, SHAP error, top-3 agreement, directional agreement. 3 case studies (high fidelity + agreement, low fidelity, strong disagreement). 5-seed LIME stability on one row.
 4. **MLOps:** the app loads saved artifacts and **never retrains**. GitHub repo with code, experiment records, artifacts, pinned dependencies, README with reproduction steps.
 5. **Report:** modeling workflow, explainability findings, app and deployment (with challenges), links, individual contributions, AI-tool declaration. **Both members must understand everything.**
 
@@ -90,7 +91,7 @@ University ML course project (team of 2). Full brief: *"Project 2: Building and 
     - merges 7 weekday flags → `weekday` and 6 channel flags → `channel` (no flag → `"other"`)
     - drops `url`, `timedelta`, `shares`, `is_weekend`
   - `load_clean()`, `get_split()` (train 30,769 / test 7,693, fixed by `data/test_ids.csv`), `split_xy()`, `feature_columns()`, `numeric_features()`.
-  - Constants: `SEED=42`, `CATEGORICAL_FEATURES=["weekday","channel"]`, `N_EVAL_OBS=50`, `N_LIME_SEEDS=5`, plus paths.
+  - Constants: `SEED=42`, `CATEGORICAL_FEATURES=["weekday","channel"]`, `N_EVAL_OBS=30`, `SHAP_GATE_OBS=50`, `N_LIME_SEEDS=5`, plus paths.
 - **Stubs with fixed signatures:** `train.py`, `explainer_utils.py` (agreement functions already done), `evaluate_explanations.py`, `app.py`. **Keep these function names and arguments**; the two halves of the team code against them.
 
 ---
@@ -118,8 +119,8 @@ python -c "import common; print(common.load_clean().shape)"   # expect (38462, 4
 | D4 | **Both methods explain P(popular) on the probability scale.** | Required: "same model output". Say "probability of popular" everywhere. |
 | D5 | **SHAP:** `shap.TreeExplainer(model_step, data=<exactly 100 preprocessed training rows>, model_output="probability", feature_perturbation="interventional")`. Sum the one-hot SHAP columns back into `weekday`/`channel`. | With > 100 background rows shap **silently subsamples to 100**, and the baseline came out wrong (0.5029 vs a true mean of 0.5382). |
 | D6 | **LIME:** `LimeTabularExplainer` on the **original 43 features**, `weekday`/`channel` label-encoded (pass `categorical_features` + `categorical_names`), a predict wrapper decodes them back to strings and calls `pipeline.predict_proba`. `discretize_continuous=True`, `mode="classification"`, `explain_instance(..., labels=(1,), num_features=10, num_samples=5000)`, fixed `random_state`, 1000-row training background. Fidelity R² = `exp.score`, surrogate prediction = `exp.local_pred[0]`. Take features from `exp.as_map()[1]` (column indices), **never by parsing rule text** like `"x <= 3.2"`. | Measured: about 0.4 s per explanation; R² is typically 0.12–0.26 (low fidelity is normal for this data). |
-| D7 | **In the app, build the LIME explainer per request** with the fixed seed; cache only the model, the background data and the metadata (`st.cache_resource`). | The constructor takes 0.03–0.23 s. A shared cached explainer has shared random state, which isn't thread-safe and isn't reproducible. |
-| D8 | **Evaluation:** 50 random test rows (seed 42); report the **first 30** and **all 50** side by side. | The brief says 30 in one section and 50 in another. |
+| D7 | **In the app, create the seeded LIME explainer per request** (from the saved `LimeSetup`) with the fixed seed; cache only the loaded artifacts (`st.cache_resource`). | The constructor takes 0.03–0.23 s. A shared cached explainer has shared random state, which isn't thread-safe and isn't reproducible. |
+| D8 | **Evaluation:** 30 random test rows (seed 42) is the main result everywhere. `--n-obs 50` is an optional larger check (`_n50` files). The SHAP admissibility gate in `train.py` keeps its own 50 rows (`SHAP_GATE_OBS`). | The updated brief asks for 30 random test rows. The old brief also mentioned 50 and the project first treated 50 as the main result; the 30 rows are the first 30 of those 50, so the values are identical. |
 | D9 | **Dependencies:** top-level pins in `requirements.in`; full lock compiled with `uv pip compile requirements.in --python-version 3.14 --universal -o requirements.txt`. Use **`xgboost-cpu`**, not `xgboost`. | Unpinned transitive dependencies have broken apps on Streamlit Cloud (a Streamlit/Starlette clash). On Linux `xgboost` pulls a 207 MB GPU library; `xgboost-cpu` is 5.8 MB. Streamlit Cloud supports Python 3.14 (choose it in the deploy dialog). |
 | D10 | **Leakage rules:** all preprocessing inside the sklearn `Pipeline`; tuning by CV on train only; the test set is used once for final scoring; background samples and app input ranges/defaults come **from the training set only**. | Required by the brief. |
 
@@ -130,7 +131,7 @@ python -c "import common; print(common.load_clean().shape)"   # expect (38462, 4
 
 **Order and dependencies:** T0 → T1 → T2 → (T4) → T5 → T6 → T7. B can do T3 while A does T0–T2. T2's artifacts unblock everything after it.
 
-> **Note for agents:** the current code is **stubs**. Wherever a task below asks for something the code doesn't have yet (e.g. a `--quick` flag, the new `DROP_COLS` entries, `xgboost-cpu` in requirements), adding it **is** the task. It is not a contradiction.
+> **Note:** Phase 1 is finished, so the tasks below describe what was built and why. They are kept as the record of the original plan; the code and §9 are the final word where they differ.
 
 ### T0: Exploratory data analysis (owner: A)
 Work in `eda.ipynb` and load data **only** through `common.py`. Describing the raw data is fine on the full dataset, but any number that **informs a modeling decision** (correlations, target relationships, feature signal) must be computed on the **training split only** (`common.get_split()`), so no test information leaks into choices. Save every figure to `figures/` and every table to `experiments/`. The report reuses them.
@@ -203,7 +204,7 @@ Implement the stubs exactly as D4–D6 describe. The model passed in is the **fi
 ### T5: Automated tests (owner: B writes, A reviews)
 Create `tests/` and make `pytest` pass. Use the T2 artifacts.
 - `tests/test_common.py`: 43 features; train/test don't overlap; the test IDs file is reproducible; no target column in the features.
-- `tests/test_explainer_utils.py`, using the **first 10 of the 50 evaluation rows** (`test.sample(50, random_state=42).head(10)`), so tests and evaluation use the same rows:
+- `tests/test_explainer_utils.py`, using the **first 10 of the evaluation rows** (`test.sample(50, random_state=42).head(10)`; the evaluation rows are the first 30 of that sample), so tests and evaluation use the same rows:
   - SHAP `abs_error < 1e-3`.
   - The SHAP and LIME feature keys are a subset of the 43 original names, and `weekday`/`channel` appear as single keys (no one-hot names).
   - LIME `model_pred` equals `predict_popular` for the row.
@@ -264,7 +265,7 @@ Run `python train.py` (full mode, no `--quick`). All 4 models use `RandomizedSea
 | Random Forest | 10 | `n_estimators` 100–200, `max_depth` 6–15, `min_samples_leaf` 1–20, `max_features` sqrt/0.3/0.5, `max_samples` 0.5–1 |
 
 - Record for every setting tried: the parameters, mean and SD of CV AUC, and fit time. Output: `experiments/cv_results.csv`.
-- Best per model, plus its saved-file size in MB and its **SHAP additivity check** (max |error| on the 50 evaluation rows, via `explainer_utils.explain_shap`). Output: `experiments/model_comparison.csv`.
+- Best per model, plus its saved-file size in MB and its **SHAP additivity check** (max |error| on the 50 SHAP-gate rows, via `explainer_utils.explain_shap`). Output: `experiments/model_comparison.csv`.
 - Apply the **D2 selection rule** and write the chosen model and the reason to `experiments/final_model.json`.
 - Refit the chosen model on the full training set and save the T2 artifacts again (`best_model.joblib`, `background_sample.csv`, `metadata.json` with `trained_with: "full"`).
 - Don't commit model files other than `best_model.joblib`. Keep the RF file out of git unless RF is chosen.
@@ -285,9 +286,9 @@ Run `python train.py` (full mode, no `--quick`). All 4 models use `RandomizedSea
 
 #### T11: Explanation evaluation script (owner: B)
 Implement `evaluate_explanations.py` (stub signatures). It loads only the artifacts and never retrains.
-- **Rows:** `test.sample(--n-obs, random_state=42)` with a default of 50. The "first 30" are the first 30 rows of that same sample.
+- **Rows:** the first `--n-obs` rows of `test.sample(50, random_state=42)`, with a default of 30 (see D8).
 - **Per row, write one line to `experiments/explanation_eval.csv`:** `row_id`, true label, model probability, LIME R², LIME surrogate prediction, SHAP base value, SHAP reconstructed output, SHAP |error|, LIME top-3, SHAP top-3, top-3 agreement, directional agreement (empty if undefined), number of shared features.
-- **Summary:** mean, median, min and max of LIME R², SHAP |error|, top-3 agreement and directional agreement (over defined rows, with n), in two columns: `first_30` and `all_50`. Output: `experiments/explanation_summary.csv`.
+- **Summary:** mean, median, min and max of LIME R², SHAP |error|, top-3 agreement and directional agreement (over defined rows, with n), in one column, `rows_<n>`. Output: `experiments/explanation_summary.csv`.
 - **Additivity gate:** stop with an error if any SHAP |error| ≥ 1e-3.
 - **Case studies:** `pick_case_studies` returns, with each rule written in the code:
   1. the highest LIME R² among rows with top-3 agreement ≥ 2/3, labelled "relatively highest fidelity" with its absolute R²
@@ -296,7 +297,7 @@ Implement `evaluate_explanations.py` (stub signatures). It loads only the artifa
 
   Outputs: `experiments/case_studies.csv`, plus LIME and SHAP bar charts per case in `figures/case_<1|2|3>_<lime|shap>.png`.
 - **Seed stability:** take the row with the **median** LIME R² and run LIME with seeds 0–4. Record each seed's top-3 set and weights, the features present in all 5 runs, and the mean pairwise Jaccard similarity of the top-3 sets. Outputs: `experiments/seed_stability.csv`, `figures/seed_stability.png`.
-- **Done when:** `python evaluate_explanations.py` writes all the files above (it should take about a minute), and `--n-obs 30` also works.
+- **Done when:** `python evaluate_explanations.py` writes all the files above (it should take about a minute), and `--n-obs 50` also works (it writes `_n50` files).
 
 #### T12: Case analysis (owner: both)
 For each of the 3 cases, work out **why** it happened, with evidence:
@@ -338,7 +339,7 @@ Write it in `report/` (Markdown or Word, exported to PDF). Every figure and tabl
 | Section | Owner | Contents |
 |---|---|---|
 | §1 Modeling workflow | A | Problem and dataset, cleaning decisions table (T0), EDA figures, leakage safeguards (D10), experiments table, selection rule (D2) and why XGBoost was chosen over LightGBM (the 1-SD simplicity rule; LightGBM also passes the SHAP gate, so do not say it failed it), test metrics, trade-off with the bootstrap CI |
-| §2 Explainability findings | both | LIME/SHAP implementation (D4–D6: scale, background, one-hot mapping), the summary table (30 and 50 columns), directional-agreement caveat, 3 case studies, seed stability, limitations |
+| §2 Explainability findings | both | LIME/SHAP implementation (D4–D6: scale, background, one-hot mapping), the summary table (30 rows, plus the optional 50-row check), directional-agreement caveat, 3 case studies, seed stability, limitations |
 | §3 Application and deployment | B | Screenshots annotated with the §1.2 requirement each satisfies, architecture diagram (artifacts → app → Streamlit Cloud), MLOps practices (pinned lock, saved artifacts, no retraining, tests), challenges and fixes from `report/deploy-log.md` (e.g. LightGBM SHAP additivity, dependency pinning) |
 | §4 Links and team notes | both | App and repo links, contributions table (who did what, from the contributions log), AI-tool declaration (which AI tools were used and for what) |
 
@@ -389,7 +390,7 @@ The brief says every member must understand everything.
 - **Git:** `main` is what gets deployed. Work on short branches (`a/<topic>`, `b/<topic>`) and merge with a pull request reviewed by the other person. `git pull` before starting. Never commit `.venv/`, `installations/` or keys. Clear notebook outputs before committing.
 - **For AI agents working in this repo:**
   - Follow §4 exactly.
-  - Keep the stub function signatures.
+  - Keep the existing function signatures.
   - Run `pytest -q` before every push.
   - Don't commit secrets.
   - Don't change files owned by the other member without saying so in the PR.
@@ -420,7 +421,7 @@ The brief says every member must understand everything.
 - [ ] Plain language + limitations
 
 **Section 3: Evaluation**
-- [ ] 30 + 50 rows, mean and median
+- [ ] 30 rows, mean and median
 - [ ] 3 cases with reasons
 - [ ] 5-seed stability
 
@@ -446,4 +447,6 @@ The brief says every member must understand everything.
 | **XGBoost was chosen by the 1-SD simplicity rule, not because anything else failed.** Tuned LightGBM has the best mean CV AUC (0.7420) and passes the SHAP gate (1.1e-4); XGBoost (0.7413) is within 1 SD (threshold 0.7388) and is simpler. The report must **not** say LightGBM was rejected because of SHAP (that was true only for the untuned LightGBM in D1). | `experiments/model_comparison.csv`, `experiments/final_model.json`. Test AUC agrees: XGBoost 0.7455, LightGBM 0.7456. | Phase 2, T8 |
 | **Random Forest SHAP correction.** `explain_shap` flattened shap's output without checking its shape; for random forests it is (1, columns, 2), so the two classes interleaved and values landed on the wrong columns. Fixed: take class 1 (`[:, :, 1]`). The earlier "RF SHAP error 0.342, fails D2" was this bug, not a property of the model. Only RF's `shap_max_abs_error` (0.3419 → 5.4e-9) and the "not admissible" sentence in `final_model.json` changed. RF is now admissible (23.3 MB) but its CV AUC (0.727) is far below XGBoost's, so the choice is unchanged. | Refit RF on the full train split with the saved best parameters: the old code reproduced 0.3419073 on the 50 evaluation rows (same model), the fixed code gives 5.4e-9. `train.choose_model` on the corrected table still picks XGBoost. Regression test with a small RF in `tests/test_explainer_utils.py`. | Phase 2 review |
 | **The SHAP gate uses 50 test rows' inputs, but no labels,** so it is not a performance leak. | The gate only checks that baseline + SHAP values equal the model's own output on those rows; no test label or metric enters the model choice. The test labels are used only in `test_metrics.py` and for reporting. | Phase 2 review |
+| **30 evaluation rows are the main result; the SHAP gate keeps 50.** `N_EVAL_OBS = 30`; new `SHAP_GATE_OBS = 50` used by `train.py`. `evaluate_explanations.py` writes the 30-row results to the normal filenames and `--n-obs 50` writes `_n50` files. The summary has one column (`rows_<n>`) instead of `first_30` / `all_50`. D8 and §1.3 corrected: the brief asks for 30, not 50. | The updated brief asks for 30 random test rows. Checked: the 30-row `explanation_eval.csv` equals the first 30 rows of the old 50-row file, and the `_n50` summary equals the old `all_50` column. The gate's 50 rows and `model_comparison.csv` / `final_model.json` are unchanged, so their recorded results stay true. Case 1 = row 5528, case 2 = row 33459, case 3 = row 2501, seed row 29675 on 30 rows. | Brief update |
+| **Saved explainer artifacts.** `train.py` also writes `artifacts/shap_explainer.joblib` (the `TreeExplainer`) and `artifacts/lime_setup.joblib` (the `LimeSetup`, compressed). The app and `evaluate_explanations.py` load them with `explainer_utils.load_explainers`; if a file is missing or can't be loaded (e.g. pickled on Windows, read on Linux) it is rebuilt from the background sample with a logged warning. `LimeTabularExplainer` can't be pickled, so `LimeSetup` is the saved LIME state and `explain_lime` still creates the seeded explainer per request (D7). | The brief says the app must load saved model and explainer artifacts. Created for the existing model without retraining; tests show loaded and rebuilt explainers give identical SHAP values, base value and LIME weights, and that the loader does not fall back. | Brief update |
 | *(add new decisions here before changing §4)* | | |

@@ -37,7 +37,7 @@ def metadata():
 
 @pytest.fixture(scope="session")
 def eval_rows(split):
-    """First 10 of the 50 evaluation rows (same rows as evaluate_explanations.py)."""
+    """First 10 of the 30 evaluation rows (same rows as evaluate_explanations.py)."""
     _, test = split
     X, _ = common.split_xy(common.evaluation_rows(test, 10))
     return X
